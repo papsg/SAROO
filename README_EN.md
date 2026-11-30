@@ -94,6 +94,11 @@ inputs, and building a component does not install it or qualify a board.
 The [English developer notes](doc/DEVELOPMENT_EN.md) explain the source
 annotations, historical design terminology and technical-notebook corrections.
 
+The [precompiled firmware package](firmware/2026-11-30-ca8e685/README.md)
+and its [download ZIP](firmware/saroo-public-2026-11-30-ca8e685.zip) contain
+the MCU application, Saturn menu, optional FPGA image and SD-card installation
+instructions for the pinned public-main source revision.
+
 ## Attribution
 
 The English documentation adapts the requests in
