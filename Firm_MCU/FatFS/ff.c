@@ -3777,10 +3777,17 @@ static UINT check_fs (	/* 0:FAT/FAT32 VBR, 1:exFAT VBR, 2:Not FAT and valid BS, 
 	b = fs->win[BS_JmpBoot];
 	if (b == 0xEB || b == 0xE9 || b == 0xE8) {	/* Valid JumpBoot code? (short jump, near jump or near call) */
 #if SAROO_FAT32_ONLY
-		/* Use BPB geometry instead of the optional filesystem type string. */
+		/* Reject malformed BPBs before selecting this MBR entry. The type
+		 * string is optional and cannot substitute for geometry checks. */
+		BYTE cluster = fs->win[BPB_SecPerClus];
 		if (sign == 0xAA55 && ld_word(fs->win + BPB_BytsPerSec) == SS(fs) &&
-		    ld_word(fs->win + BPB_RootEntCnt) == 0 && ld_word(fs->win + BPB_TotSec16) == 0 &&
-		    ld_word(fs->win + BPB_FATSz16) == 0 && ld_dword(fs->win + BPB_FATSz32) != 0) return 0;
+			cluster != 0 && (cluster & (cluster - 1)) == 0 &&
+			ld_word(fs->win + BPB_RsvdSecCnt) != 0 &&
+			(UINT)fs->win[BPB_NumFATs] - 1 <= 1 &&
+			ld_word(fs->win + BPB_RootEntCnt) == 0 && ld_word(fs->win + BPB_TotSec16) == 0 &&
+			ld_dword(fs->win + BPB_TotSec32) >= 0x10000 &&
+			ld_word(fs->win + BPB_FATSz16) == 0 &&
+			ld_dword(fs->win + BPB_FATSz32) != 0) return 0;
 #else
 		WORD w;
 		if (sign == 0xAA55 && !memcmp(fs->win + BS_FilSysType32, "FAT32   ", 8)) {

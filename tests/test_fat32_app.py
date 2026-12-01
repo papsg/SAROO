@@ -167,6 +167,40 @@ class Fat32AppTests(AppMountFixture, unittest.TestCase):
             image.seek(446+8);image.write(struct.pack('<II',256,1))
         self.extent(card,layout,0)
 
+    def test_mbr_skips_malformed_unlabelled_fat32_before_valid_partition(self):
+        with tempfile.TemporaryDirectory(dir=self.target) as folder:
+            volume = Path(folder) / 'volume.img'
+            with volume.open('wb') as out: out.truncate(64 * 1024**2)
+            self.run_case(self.formatter, volume, 'format-profile', 3)
+            with volume.open('rb') as source: valid_boot = source.read(512)
+
+            card = Path(folder) / 'two-partitions.img'
+            first, second, length = 2048, 135168, 131072
+            with card.open('w+b') as out, volume.open('rb') as source:
+                out.truncate((second + length + 2048) * 512)
+                mbr = bytearray(512)
+                for slot, start in enumerate((first, second)):
+                    mbr[446 + slot * 16 + 4] = 0x0c
+                    struct.pack_into('<II', mbr, 446 + slot * 16 + 8, start, length)
+                mbr[510:512] = b'\x55\xaa'
+                out.seek(0); out.write(mbr)
+                offset = second * 512
+                for block in iter(lambda: source.read(1024 * 1024), b''):
+                    if any(block):
+                        out.seek(offset); out.write(block)
+                    offset += len(block)
+
+            # A blank first VBR is the ordinary partition-scan control.
+            self.run_case(self.binary, card, 'partition-choice', second)
+            for field, value in ((13, b'\x03'), (14, b'\x00\x00'), (16, b'\x03')):
+                with self.subTest(bpb_offset=field):
+                    boot = bytearray(valid_boot)
+                    boot[82:90] = b' ' * 8
+                    boot[field:field + len(value)] = value
+                    with card.open('r+b') as out:
+                        out.seek(first * 512); out.write(boot)
+                    self.run_case(self.binary, card, 'partition-choice', second)
+
     def test_mbr_last_sector_at_lba_max_is_representable(self):
         card,layout=self.partition_fixture('inclusive-end',131072,alias=True)
         self.assertEqual(layout['start']+layout['length']-1,0xffffffff)

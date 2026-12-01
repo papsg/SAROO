@@ -770,6 +770,18 @@ static void profile_mount(int type, int partitioned)
     assert(f_mount(NULL, "0:", 0) == FR_OK);
 }
 
+static void partition_choice(LBA_t expected)
+{
+    FATFS fs;
+    unsigned before = writes;
+    assert(f_mount(&fs, "0:", 1) == FR_OK);
+    assert(fs.fs_type == FS_FAT32 && fs.volbase == expected);
+    DIR root;
+    assert(f_opendir(&root, "/") == FR_OK);
+    assert(f_closedir(&root) == FR_OK);
+    assert(f_mount(NULL, "0:", 0) == FR_OK && writes == before);
+}
+
 static void fat32_max_file(void)
 {
     /* Synthesize a valid 4 GiB-1 file without writing gigabytes of test data. */
@@ -1221,6 +1233,8 @@ int main(int argc,char **argv)
         format_profile_card(value & 7, value >> 3);
     } else if (!strcmp(argv[2], "mount-profile")) {
         profile_mount(value & 7, value >> 3);
+    } else if (!strcmp(argv[2], "partition-choice")) {
+        partition_choice((LBA_t)value);
     } else if (!strcmp(argv[2], "max-fat32-file")) {
         fat32_max_file();
     } else if (!strcmp(argv[2], "active-fat32") || !strcmp(argv[2], "single-fat32")) {

@@ -379,6 +379,25 @@ physical media or game behavior.
 
 ## Use FAT32 in the MCU application
 
+### Validate a FAT32 candidate before choosing its partition
+
+Adapted from the early-BPB check in paps-g `205e0f61` (audit entry 64).
+The App's FAT32-only `check_fs` now examines cluster size, reserved sectors,
+FAT count and total sectors as well as the existing sector size and FAT32
+layout fields. A malformed unlabelled first VBR no longer prevents the MBR
+search from reaching a valid later FAT32 partition. The optional filesystem
+type string remains non-authoritative. The BootLoader's multi-format path
+is unchanged.
+
+Microsoft, *FAT: General Overview of On-Disk Format*, v1.03 (6 December
+2000), printed pp. 10–12 and 14–15, defines these BPB fields and FAT-type
+cluster thresholds. The test `test_mbr_skips_malformed_unlabelled_fat32_before_valid_partition`
+in `tests/test_fat32_app.py` generates its own two-partition card and runs
+actual FatFs. The old source fails three invalid-header cases; the corrected
+source selects the second partition. Blank-first, valid FAT32, other-format
+and generic-format controls pass. The GNU App link passes with 166 vectors.
+This is a host-media check, not physical SD-card qualification.
+
 The App now builds FatFs for FAT32 only. It recognizes partitioned and
 unpartitioned FAT32 from the boot sector and cluster geometry, including cards
 without the optional filesystem type string. It refuses FAT12, FAT16 and exFAT
