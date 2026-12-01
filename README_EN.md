@@ -95,7 +95,7 @@ The [English developer notes](doc/DEVELOPMENT_EN.md) explain the source
 annotations, historical design terminology and technical-notebook corrections.
 
 Compiled firmware will be published through [GitHub Releases](https://github.com/papsg/SAROO/releases)
-as a matched MCU80/FPGA80 pair. The earlier FPGA05 prerelease is being
+as a matched MCU80/FPGA80 pair. The earlier FPGA05 prerelease has been
 withdrawn. FPGA80 requires a guarded installation path and hardware checks
 before it can be offered as an installable update.
 
