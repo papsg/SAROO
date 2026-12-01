@@ -34,6 +34,15 @@ and retry before stale status can be consumed. The pinned SH-2 menu links
 81,172 code/data bytes with 24,272 bytes of body space. Physical SMPC timing
 and disc recovery remain unqualified.
 
+The later audit entry 68 repairs this section's checked-in caller test,
+not firmware. The fixture now includes the actual catalog-restoration helper
+and compiles the menu's selected save-generation profile. It checks the
+original four power/launch scenarios plus a failed load request that must
+release CD power. Both sanitizer and optimized host profiles pass; the
+preceding fixture failed to compile. The SMPC citations above continue to
+describe the production command contract; these host checks do not qualify
+physical drive timing.
+
 ## Bound a stalled game sector read
 
 Adapted from the game-facing portion of paps-g `63e0e2b4` (SATURN-CD-003).

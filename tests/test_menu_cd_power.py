@@ -11,7 +11,7 @@ import unittest
 from test_menu_cdplayer import ROOT, function
 
 
-def compile_fixture(name, code):
+def compile_fixture(name, code, defines=()):
     build = ROOT / 'tests/build' / name
     build.mkdir(parents=True, exist_ok=True)
     target = Path(tempfile.mkdtemp(prefix='case-', dir=build))
@@ -20,7 +20,7 @@ def compile_fixture(name, code):
         '-O1', '-fsanitize=address,undefined', '-fno-omit-frame-pointer']
     command = [*shlex.split(os.environ.get('CC', 'cc')), '-std=gnu11', '-g',
                '-Wall', '-Wextra', '-Werror', '-Wno-unused-but-set-variable',
-               '-Wno-unused-function', '-Wno-empty-body', *flags,
+               '-Wno-unused-function', '-Wno-empty-body', *flags, *defines,
                '-I', str(target), str(ROOT / 'tests' / f'{name}.c'), '-o', str(target / name)]
     result = subprocess.run(command, capture_output=True, text=True, timeout=60)
     (target / 'compile.log').write_text(result.stdout + result.stderr)
@@ -88,12 +88,16 @@ class CDPowerCallerTests(unittest.TestCase):
         source = Path(os.environ.get('SAROO_MENU_CD_SOURCE', ROOT / 'Firm_Saturn'))
         main = (source / 'main.c').read_bytes()
         code = function(main, 'menu_cd_power') if b'int menu_cd_power(' in main else b''
-        cls.target = compile_fixture(cls.fixture, code + function(main, 'main_handle'))
+        cls.target = compile_fixture(
+            cls.fixture,
+            code + function(main, 'restore_game_catalog') + function(main, 'main_handle'),
+            ('-DSAROO_SAVE_GENERATION', '-DSAROO_MENU_SAVE_LAUNCH'))
 
     def test_failure_stops_before_player_or_authentication(self): scenario(self, 'admission')
     def test_successful_player_and_launch_preserve_order(self): scenario(self, 'healthy')
     def test_failed_takeover_during_cleanup_is_reported(self): scenario(self, 'cleanup')
     def test_failed_power_can_retry_in_the_menu(self): scenario(self, 'retry')
+    def test_failed_load_request_releases_cd_power(self): scenario(self, 'request')
 
 
 if __name__ == '__main__':
