@@ -14,7 +14,7 @@ commits.
 | 63 | `e7ed50b6` | [`f863631`](https://github.com/papsg/SAROO/commit/f8636319197f072b6e4dc00643422c27800a60d1) | MCU `%s` formatting scans only bytes that can affect output or right alignment. |
 | 65 | `33b51a8c` | [`ed9dd8e`](https://github.com/papsg/SAROO/commit/ed9dd8e3661f40435d6305bec9698b5d266fa8ee) | CD-player handoff resets nine UBC registers through the existing volatile register definitions. |
 | 66 | `33b51a8c` | [`64f386a`](https://github.com/papsg/SAROO/commit/64f386a1d6c86fa40f5a465bae71c4ec18875fde) | The same handoff zeros the divider control through a volatile 32-bit register definition. |
-| 67 | `807567a7` / SSR-095 | [`be522ba`](https://github.com/papsg/SAROO/commit/be522ba87333cd1f758db79688baae08fe1cbe54) | A failed menu-startup close preserves the pending disc request for retry. Successful startup still retires it. |
+| 67 | `807567a7` / SSR-095 | [`be522ba`](https://github.com/papsg/SAROO/commit/be522ba87333cd1f758db79688baae08fe1cbe54), [`32986bf`](https://github.com/papsg/SAROO/commit/32986bf5b57812c65e938089314f89a4f0dfba79) | Failed-close retry and the combined startup/disc/save regression are ported. |
 
 ## Lead 20: CD file-end assertion
 
@@ -63,12 +63,23 @@ The actual menu command body passes 13 host methods under ASan/UBSan; its
 optional Icarus Verilog method was skipped because Icarus is unavailable.
 The new case covers untagged/tagged pause failure, close failure, successful
 retry and explicit stop. The pre-change source fails specifically at pending
-request preservation after close failure. Seventeen CD-directory methods and
-16 coupled disc/save methods pass, including the real generic unloader and
-tray behavior. The offline GNU MCU App build links and passes resource checks:
-60,276 image-load bytes and 5,260 ITCM bytes free. The command fixture models
-the generic unloader; the directory fixture exercises its actual body. Card
-timing, concurrent worker interleavings and Saturn behavior remain untested.
+request preservation after close failure. The completed coupled fixture now
+extracts the actual STARTUP arm, pause/worker, unloader, image and PCM loaders,
+automatic swap, save state and FatFs. Its 12 added media-backed cases cover
+four music selections, six reader states and two failed handoffs with retry.
+They verify that card reinsertion does not reload the retired swap, a pending
+save remains intact and a later explicit disc selection still works. All 19
+coupled methods pass under ASan/UBSan and optimized O2; 17 CD-directory methods
+also pass. Replacing the STARTUP arm with the pre-port source fails the
+close-error case. Removing the generic unloader's successful retirement fails
+all four music cases.
+
+The offline GNU MCU App build for the runtime fix links and passes resource
+checks: 60,276 image-load bytes and 5,260 ITCM bytes free. The command fixture
+models the generic unloader; the coupled fixture executes its actual body.
+Catalog/artwork services, track-index conversion, MMIO, reader scheduling and
+card presence remain host seams. Card timing, concurrent worker interleavings
+and Saturn behavior remain untested.
 
 These ports were made without USB or new CDON work, runtime diagnostics,
 device operations, or changes to the private repository.
