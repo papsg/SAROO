@@ -1,5 +1,9 @@
 # Precompiled SAROO firmware
 
+Download the [FPGA05 firmware prerelease](https://github.com/papsg/SAROO/releases/tag/firmware-public-2026-11-30-fpga05).
+The files named below are inside its ZIP asset. The source repository keeps this
+guide and its checksums, while GitHub serves the compiled files as release assets.
+
 These files were built from public `main` at
 `ca8e68597afa2eae6c3835035fa69b0836af8c34`. After unpacking, run
 `shasum -a 256 -c SHA256SUMS` from this directory. This package contains the
