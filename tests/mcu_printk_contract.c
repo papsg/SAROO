@@ -71,6 +71,22 @@ int main(int argc, char **argv)
         assert(format(NULL, 1, "%s", "abc") == 0);
         assert(format(out, 8, NULL) == 0);
         assert(printk(NULL) == 0 && sends == 0);
+    } else if (scenario == 6) {
+        char *short_prefix = malloc(7);
+        char *wide_prefix = malloc(10);
+        assert(short_prefix && wide_prefix);
+        memset(short_prefix, 'x', 7);
+        memset(wide_prefix, 'y', 10);
+        assert(format(out, 8, "%s", short_prefix) == 8);
+        assert(strcmp(out, "xxxxxxx") == 0);
+        assert(format(out, 8, "%-10s", short_prefix) == 8);
+        assert(strcmp(out, "xxxxxxx") == 0);
+        assert(format(out, 8, "%10s", wide_prefix) == 8);
+        assert(strcmp(out, "yyyyyyy") == 0);
+        assert(format(out, 8, "%8s", "ab") == 8);
+        assert(strcmp(out, "      a") == 0);
+        free(short_prefix);
+        free(wide_prefix);
     } else {
         return 2;
     }

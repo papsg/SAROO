@@ -69,6 +69,11 @@ class MCUPrintkTests(unittest.TestCase):
     def test_invalid_and_one_byte_destinations(self):
         self.check_case("app", 5)
 
+    def test_string_scan_stops_at_output_or_alignment_limit(self):
+        for name in self.executables:
+            with self.subTest(name=name):
+                self.check_case(name, 6)
+
 
 if __name__ == "__main__":
     unittest.main()

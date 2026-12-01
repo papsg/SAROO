@@ -164,7 +164,10 @@ int vsnprintk(char *buf, int size, char *fmt, va_list args)
 			case 's':
 				s = va_arg(args, char *);
 				if(!s) s = "<NUL>";
-				len = strlen(s);
+				/* The output tail cannot change stored bytes. Right
+				 * alignment can still require the full field width. */
+				len = strnlen(s, !left_adj && field_width > end-str ?
+				              field_width : end-str);
 				break;
 
 			/* float format, skip it */
