@@ -801,9 +801,6 @@ static osThreadId_t svcRtxThreadNew (osThreadFunc_t func, void *argument, const 
               );                        // xPSR
     ptr[8]  = (uint32_t)argument;       // R0
 
-    // Register post ISR processing function
-    osRtxInfo.post_process.thread = osRtxThreadPostProcess;
-
     EvrRtxThreadCreated(thread, thread->thread_addr, thread->name);
   } else {
     EvrRtxThreadError(NULL, (int32_t)osErrorNoMemory);

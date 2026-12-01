@@ -1,6 +1,6 @@
-# Private-to-public port completeness: six follow-ups
+# Private-to-public port completeness: seven follow-ups
 
-These entries close six selected gaps from the private development history.
+These entries close seven selected gaps from the private development history.
 The purpose of this ledger is to show what was ported into public `main`,
 including test-only changes. It does not rank findings by whether a current
 hardware failure has been observed. Original SAROO work remains credited to
@@ -12,6 +12,7 @@ commits.
 | --- | --- | --- | --- |
 | 18 | `0b8d2172` | This commit | Compile-time admission for the retained file-range marker. |
 | 20 | `b4ba2dbf3` | [`9391405`](https://github.com/papsg/SAROO/commit/9391405fe161f2e50a9f96e99c09f13f66a3fc5a) | The CD file-end test accepts EFLS without requiring PEND. |
+| 48 | `b483124c` / AUD-RES-019 | This commit | Register deferred thread-flag processing at its existing ISR producer, not at every thread creation. |
 | 63 | `e7ed50b6` | [`f863631`](https://github.com/papsg/SAROO/commit/f8636319197f072b6e4dc00643422c27800a60d1) | MCU `%s` formatting scans only bytes that can affect output or right alignment. |
 | 65 | `33b51a8c` | [`ed9dd8e`](https://github.com/papsg/SAROO/commit/ed9dd8e3661f40435d6305bec9698b5d266fa8ee) | CD-player handoff resets nine UBC registers through the existing volatile register definitions. |
 | 66 | `33b51a8c` | [`64f386a`](https://github.com/papsg/SAROO/commit/64f386a1d6c86fa40f5a465bae71c4ec18875fde) | The same handoff zeros the divider control through a volatile 32-bit register definition. |
@@ -43,6 +44,29 @@ EFLS marks file completion. PEND remains observed by the fixture but is not
 required for that event. All 13 XA test methods pass. The no-PEND valid
 control passes; the no-EFLS control fails as expected. This port changes a
 test, not firmware behavior.
+
+## Lead 48: RTX thread-flag callback registration
+
+The private AUD-RES-019 work by paps-g (`b483124c`) removed the thread-flag
+callback assignment from every successful thread creation. Public
+`isrRtxThreadFlagsSet` already registers that callback before it reserves a
+deferred queue slot, with a compiler barrier before publication. Removing the
+constructor assignment therefore preserves callback delivery when a caller
+uses the ISR thread-flag API, while allowing a normal image with no such
+caller to omit the callback. The underlying provider is Arm's
+[CMSIS-RTX 5.5.1 thread implementation](https://github.com/ARM-software/CMSIS_5/blob/b5f0603d6a584d1724d952fd8b0737458b90d62b/CMSIS/RTOS2/RTX/Source/rtx_thread.c);
+the source adaptation remains credited to paps-g.
+
+The selected QEMU thread-flag contract passed before and after this change.
+After the change it also passed the normal scenario, the paired scenario with
+atomic mode 0, and the paired scenario with LTO and atomic mode 1. The paired
+LTO run reported 32 cases, zero lost wakeups, 16 refusals, 16 valid controls
+and 16 retries. These runs cover the selected callback, queue and waiter paths
+on a Cortex-M7 model; they do not measure physical interrupt latency.
+The GNU App load falls 60,276→60,148 bytes, with static DTCM unchanged at
+50,392 bytes. `osRtxThreadPostProcess` is absent from the normal link, while
+it remains available in the QEMU contract that calls the API. The original
+MDK build and Saturn behavior were not exercised here.
 
 ## Lead 63: bounded MCU string scan
 
