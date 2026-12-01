@@ -241,10 +241,19 @@ Run `make -C tests check-firmware-save check-file-transfer` and repeat
 with `SAROO_FIRMWARE_SAVE_PROFILE=release`. The protocol tests exercise
 all 65,536 dispatch values, the complete result range, full-width MEMS
 arguments, optical save-load status and reset at the register boundary.
+The save-ack test now selects the standard menu's save-generation path by
+default, including its owned command entry and the production reply validator.
+Set `SAROO_SAVE_ACK_LEGACY=1` to retain the older-path comparison. This closes
+audit finding 74, which was a checked-in test selection gap after the
+save-generation activation in paps-g `607267b9`, rather than evidence of a
+firmware defect. The host fixture models the lease and MMIO; the separate
+command-gate tests cover lease behavior, and neither host test qualifies
+physical reset timing.
 Icarus Verilog checks the public FPGA 05 register transport. To reproduce
 the baseline reset failure, point `SAROO_ACK_MENU_DIR` and
 `SAROO_ACK_MCU_DIR` at the corresponding directories of the preceding
-checkout and run the reset case in `test_save_ack.py`.
+checkout, set `SAROO_SAVE_ACK_LEGACY=1`, and run the reset case in
+`test_save_ack.py`.
 Physical reset propagation, durability and recovery of a full running
 session remain unqualified.
 

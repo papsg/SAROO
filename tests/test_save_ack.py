@@ -32,6 +32,10 @@ class SaveAcknowledgmentTests(unittest.TestCase):
         current_mcu = ROOT / 'Firm_MCU/Saturn'
         menu = Path(os.environ.get('SAROO_ACK_MENU_DIR', current_menu))
         mcu = Path(os.environ.get('SAROO_ACK_MCU_DIR', current_mcu))
+        legacy = os.environ.get('SAROO_SAVE_ACK_LEGACY') == '1'
+        if not legacy and not re.search(rb'^SAROO_SAVE_GENERATION\s*\?=\s*1\s*$',
+                                        (current_menu / 'Makefile').read_bytes(), re.M):
+            raise AssertionError('selected save-generation profile changed')
         build = ROOT / 'tests/build/save-ack'
         build.mkdir(parents=True, exist_ok=True)
         cls.target = Path(tempfile.mkdtemp(prefix='case-', dir=build))
@@ -44,6 +48,16 @@ class SaveAcknowledgmentTests(unittest.TestCase):
         save = (menu / 'game_save.c').read_bytes()
         start, end = save.index(b'#define MEMS_HDR'), save.index(b'static void set_bitmap(')
         (cls.target / 'menu-command.inc').write_bytes(save[start:end])
+        if not legacy:
+            for header in ('save_runtime.h', 'save_journal.h'):
+                shutil.copyfile(menu / header, cls.target / header)
+            wrapper_start = save.rfind(b'int save_command(int cmd, int arg)')
+            wrapper_end = save.index(b'\n}', wrapper_start) + 2
+            (cls.target / 'menu-wrapper.inc').write_bytes(save[wrapper_start:wrapper_end] + b'\n')
+            gate = (menu / 'command_gate.c').read_bytes()
+            reply_start = gate.index(b'int command_reply(int tag, int minimum, int maximum)')
+            reply_end = gate.index(b'\n}', reply_start) + 2
+            (cls.target / 'command-reply.inc').write_bytes(gate[reply_start:reply_end] + b'\n')
         main = (menu / 'main.c').read_bytes()
         start = main.index(b'u32 LE32(void *ptr)')
         (cls.target / 'le32.inc').write_bytes(main[start:main.index(b'\n}', start) + 2])
@@ -84,6 +98,11 @@ class SaveAcknowledgmentTests(unittest.TestCase):
             '-O1', '-fsanitize=address,undefined', '-fno-omit-frame-pointer']
         if b'int save_command(' in save:
             flags.append('-DHAS_SAVE_ACK')
+        # The extracted source keeps the selected runtime header's declarations
+        # for journal paths that this protocol-only fixture does not link.
+        if not legacy:
+            flags.extend(('-DSAROO_SAVE_GENERATION', '-DSAROO_MENU_SAVE_LAUNCH',
+                          '-Wno-unused-function'))
         command = [*shlex.split(os.environ.get('CC', 'cc')), '-std=gnu11', '-g',
                    '-Wall', '-Wextra', '-Werror', *flags, '-I', str(cls.target),
                    str(ROOT / 'tests/save_ack.c'), '-o', str(cls.binary)]

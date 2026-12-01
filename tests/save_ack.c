@@ -43,11 +43,29 @@ static u16 *test_command(void)
 #undef SS_CMD
 #define SS_CMD (*test_command())
 #define BUP_BROKEN 4
+#ifdef SAROO_SAVE_GENERATION
+typedef struct { u8 name[12]; } BUPDIR;
+static int protocol_fault;
+static int command_faulted(void) { return protocol_fault; }
+static void command_fault(void) { protocol_fault = 1; }
+static int command_enter(void) { return !protocol_fault; }
+static int command_leave(void) { return !protocol_fault; }
+#include "command-reply.inc"
+#else
 static u32 mblk_bmp[2];
 #define menu_command_wait() 0
-/* The extracted legacy allocator body omits game_save.c's top-level alias. */
+#endif
+/* Restore the production alias omitted by the bounded source extraction. */
+#ifdef SAROO_SAVE_GENERATION
+#define SAVE_COMMAND save_command_owned
+#else
 #define SAVE_COMMAND save_command
+#endif
 #include "menu-command.inc"
+#ifdef SAROO_SAVE_GENERATION
+static int journal_commit(int dev) { (void)dev; assert(0 && "legacy-only test"); return BUP_BROKEN; }
+#include "menu-wrapper.inc"
+#endif
 
 static unsigned checks;
 static void capability(void)
@@ -104,8 +122,8 @@ static void completion(void)
                 command = 0; mblk_bmp[0] = 0x98765432; mblk_bmp[1] = 0xabcdef01;
                 assert(bup_update(flag) == (result ? BUP_BROKEN : 0));
                 assert(operation == (flag == BUPSAVE ? SSCMD_SSAVE : SSCMD_SMEMS));
-                assert(mblk_bmp[0] == ((!result && (flag & MEMS_BUF)) ? 0 : 0x98765432));
-                assert(mblk_bmp[1] == ((!result && (flag & MEMS_BUF)) ? 0 : 0xabcdef01));
+                assert((u32)mblk_bmp[0] == ((!result && (flag & MEMS_BUF)) ? 0u : 0x98765432u));
+                assert((u32)mblk_bmp[1] == ((!result && (flag & MEMS_BUF)) ? 0u : 0xabcdef01u));
                 checks++;
             }
 #ifdef HAS_SAVE_ACK
@@ -121,6 +139,9 @@ static void completion(void)
         }
     }
     save_ack = SSCMD_SAVE_ACK; result = 0;
+#ifdef SAROO_SAVE_GENERATION
+    journal_state = JOURNAL_LEGACY;
+#endif
     memset(pending_save, 0, sizeof pending_save);
     assert(commit_save(0, BUPSAVE) == 0 && !pending_save[0].state);
     assert(commit_save(1, MEMS_ALL) == 0 && !pending_save[1].state);
@@ -129,13 +150,19 @@ static void completion(void)
 static void reset(void)
 {
     save_ack = SSCMD_SAVE_ACK; result = 0; command = 0;
+#ifdef SAROO_SAVE_GENERATION
+    journal_state = JOURNAL_LEGACY;
+#endif
     for (reset_mode = 1; reset_mode <= 2; reset_mode++) {
         for (int dev = 0; dev <= 1; dev++) {
+#ifdef SAROO_SAVE_GENERATION
+            protocol_fault = 0; /* Separate qualified startup for each cut point. */
+#endif
             mblk_bmp[0] = 0x98765432; mblk_bmp[1] = 0xabcdef01;
             calls = 0;
             assert(commit_save(dev, dev ? MEMS_ALL : BUPSAVE) == BUP_BROKEN);
             assert(pending_save[dev].state == SAVE_COMMIT);
-            assert(mblk_bmp[0] == 0x98765432 && mblk_bmp[1] == 0xabcdef01);
+            assert((u32)mblk_bmp[0] == 0x98765432u && (u32)mblk_bmp[1] == 0xabcdef01u);
             assert(calls == (reset_mode == 2));
             /* A second cleared-register response cannot finish the continuation. */
             assert(finish_pending(dev) == BUP_BROKEN && pending_save[dev].state == SAVE_COMMIT);
