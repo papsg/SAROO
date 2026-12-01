@@ -265,15 +265,15 @@ void my_cdplayer(void)
 	REG8(0xfffffe92u) = 0x10;
 	REG8(0xfffffe92u) = 0x01;
 
-	*(u32*)(0xffffff40) = 0x00;
-	*(u32*)(0xffffff44) = 0x00;
-	*(u16*)(0xffffff48) = 0x00;
-	*(u32*)(0xffffff60) = 0x00;
-	*(u32*)(0xffffff64) = 0x00;
-	*(u16*)(0xffffff68) = 0x00;	
-	*(u32*)(0xffffff70) = 0x00;
-	*(u32*)(0xffffff74) = 0x00;
-	*(u16*)(0xffffff78) = 0x00;	
+	BARA = 0;
+	BAMRA = 0;
+	BBRA = 0;
+	BARB = 0;
+	BAMRB = 0;
+	BBRB = 0;
+	BDRB = 0;
+	BDMRB = 0;
+	BRCR = 0;
 
 	/* Stop both channels and read sticky flags before clearing them. */
 	(void)DMAOR;

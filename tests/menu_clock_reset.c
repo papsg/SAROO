@@ -15,8 +15,8 @@ static unsigned copies;
 static int rom_path, player_path;
 static unsigned suspended, resumed, clock_copied, work_ram_replaced, reject_reply;
 static unsigned cache_writes;
-static int check_cache, check_dma;
-static unsigned dma_step;
+static int check_cache, check_dma, check_ubc;
+static unsigned dma_step, ubc_step;
 static unsigned abus_reads, asr_writes;
 static int check_abus;
 #define EXLTEN 0x0200
@@ -133,6 +133,7 @@ static void player_prepare(int type)
     assert(suspended && !calls && type == 3);
     if (check_cache) assert(cache_writes == 3);
     if (check_dma) assert(dma_step == 14);
+    if (check_ubc) assert(ubc_step == 9);
     calls = 1;
 }
 
@@ -181,6 +182,17 @@ static void player_read(u32 address, unsigned width)
 static void player_write(u32 address, unsigned width, u32 value)
 {
     assert(suspended && (address >= 0xffff0000u || address == 0x06000348u));
+    if (check_ubc && address >= 0xffffff40u && address <= 0xffffff78u) {
+        static const struct { u32 address; unsigned width; } sequence[] = {
+            {0xffffff40u, 32}, {0xffffff44u, 32}, {0xffffff48u, 16},
+            {0xffffff60u, 32}, {0xffffff64u, 32}, {0xffffff68u, 16},
+            {0xffffff70u, 32}, {0xffffff74u, 32}, {0xffffff78u, 16},
+        };
+        assert(ubc_step < sizeof sequence / sizeof *sequence);
+        assert(address == sequence[ubc_step].address &&
+               width == sequence[ubc_step].width && value == 0);
+        ubc_step++;
+    }
     if (check_cache && address == 0xfffffe92u) {
         static const u8 sequence[] = {0, 0x10, 1};
         assert(!calls && cache_writes < sizeof sequence);
@@ -217,6 +229,7 @@ static void reset(int path)
     calls = issued = completed = external = last_busy = last_line = 0;
     sf = command = reply = 0;
     cache_writes = check_cache = dma_step = check_dma = 0;
+    ubc_step = check_ubc = 0;
     abus_reads = asr_writes = check_abus = 0;
     asr = aref = 0;
     line = 32;
@@ -286,6 +299,13 @@ int main(int argc, char **argv)
         check_dma = 1;
         my_cdplayer();
         assert(dma_step == 16 && work_ram_replaced == 1);
+        return 0;
+    }
+    if (!strcmp(test, "ubc")) {
+        reset(2);
+        check_ubc = 1;
+        my_cdplayer();
+        assert(ubc_step == 9 && work_ram_replaced == 1);
         return 0;
     }
     if (!strcmp(test, "cache")) {

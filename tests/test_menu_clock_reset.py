@@ -44,7 +44,9 @@ class MenuClockResetTests(unittest.TestCase):
         player = player.replace(b'go = (void*)0x00280000;', b'go = player_clock;')
         player = player.replace(b'memcpy((u8*)0x00280000, _call_04c8, 64);',
                                 b'player_copy_clock();')
-        for name in (b'DMAOR', b'CHCR0', b'CHCR1', b'DRCR0', b'DRCR1',
+        for name in (b'BARA', b'BAMRA', b'BBRA', b'BARB', b'BAMRB', b'BBRB',
+                     b'BDRB', b'BDMRB', b'BRCR',
+                     b'DMAOR', b'CHCR0', b'CHCR1', b'DRCR0', b'DRCR1',
                      b'SAR0', b'DAR0', b'TCR0', b'SAR1', b'DAR1', b'TCR1'):
             width, address = re.search(
                 rb'^#define ' + name + rb'\s+REG(8|16|32)?\s*\((0x[\da-f]+)\)',
@@ -100,6 +102,7 @@ class MenuClockResetTests(unittest.TestCase):
     def test_player_waits_for_reset_disable_with_display_off(self): self.scenario('player')
     def test_player_disables_then_purges_then_enables_cache(self): self.scenario('cache')
     def test_player_stops_dma_before_reconfiguring_channels(self): self.scenario('dma')
+    def test_player_clears_break_registers_in_order(self): self.scenario('ubc')
     def test_clock_restores_complete_an_abus_read_before_asr0(self): self.scenario('abus')
     def test_player_restores_pad_owner_without_replacing_work_ram_on_reset_failure(self):
         self.scenario('player-failure')
