@@ -94,11 +94,10 @@ inputs, and building a component does not install it or qualify a board.
 The [English developer notes](doc/DEVELOPMENT_EN.md) explain the source
 annotations, historical design terminology and technical-notebook corrections.
 
-The [precompiled FPGA05 firmware release](https://github.com/papsg/SAROO/releases/tag/firmware-public-2026-11-30-fpga05)
-contains the MCU application, Saturn menu, optional FPGA image and SD-card
-installation instructions for the pinned public-main source revision. The
-[installation guide](firmware/2026-11-30-ca8e685/README.md) and checksums
-remain in this source tree; the compiled files are GitHub Release assets.
+Compiled firmware will be published through [GitHub Releases](https://github.com/papsg/SAROO/releases)
+as a matched MCU80/FPGA80 pair. The earlier FPGA05 prerelease is being
+withdrawn. FPGA80 requires a guarded installation path and hardware checks
+before it can be offered as an installable update.
 
 ## Attribution
 
