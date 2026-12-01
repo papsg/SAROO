@@ -2,6 +2,9 @@
 #include "main.h"
 #include "smpc.h"
 
+/* Operational no-progress budget, not an optical-drive timing guarantee. */
+#define CDC_PROGRESS_TIMEOUT MS2TICK(10000)
+
 
 /**********************************************************/
 
@@ -584,9 +587,11 @@ int cdc_auth_device(void)
 	clear_hirq(HIRQ_EFLS);
 	retv = cdc_cmd(0, &cmd, &resp, "cdc_auth_device");
 	if(retv) return retv;
+	u32 deadline = get_timer() + CDC_PROGRESS_TIMEOUT;
 	while(1){
 		if(!wait_hirq(HIRQ_EFLS))
 			break;
+		if(timer_reached(get_timer(), deadline)) return -3;
 	}
 
 	retv = cdc_auth_status(&status);
@@ -863,12 +868,15 @@ restore_size:
 /**********************************************************/
 
 
-void cdc_init(void)
+int cdc_init(void)
 {
-	cdc_abort_file();
-	cdc_cdb_init(0);
-	cdc_end_trans(NULL);
-	cdc_reset_selector(0xfc, 0);
+	int retv = cdc_abort_file();
+	if(retv) return retv;
+	retv = cdc_cdb_init(0);
+	if(retv) return retv;
+	retv = cdc_end_trans(NULL);
+	if(retv) return retv;
+	return cdc_reset_selector(0xfc, 0);
 
 #if 0
 	cdc_auth_device();
@@ -1023,11 +1031,16 @@ int cdblock_check(void)
 {
 	int retv, cdstat;
 
-	cdc_abort_file();
-	cdc_cdb_init(0);
-	cdc_end_trans(NULL);
-	cdc_reset_selector(0xfc, 0);
+	retv = cdc_abort_file();
+	if(retv) return retv;
+	retv = cdc_cdb_init(0);
+	if(retv) return retv;
+	retv = cdc_end_trans(NULL);
+	if(retv) return retv;
+	retv = cdc_reset_selector(0xfc, 0);
+	if(retv) return retv;
 
+	u32 deadline = get_timer() + CDC_PROGRESS_TIMEOUT;
 	while(1){
 		retv = cdc_get_status(&cdstat);
 		if(retv) return retv;
@@ -1041,6 +1054,7 @@ int cdblock_check(void)
 		}
 		if(cdstat==STATUS_PAUSE)
 			break;
+		if(timer_reached(get_timer(), deadline)) return -3;
 	}
 
 	// 0: no Disc 
@@ -1078,9 +1092,9 @@ void cdc_file_test(void)
 	CdcFile finfo[256];
 	u8 *sbuf = (u8*)0x06080000;
 
-	cdc_init();
+	if(cdc_init()) return;
 
-	cdc_get_toc((u8*)toc_buf);
+	if(cdc_get_toc((u8*)toc_buf)) return;
 	show_toc();
 
 	cdc_change_dir(0, 0xffffff);
@@ -1205,9 +1219,9 @@ void cdc_read_test(void)
 
 void cd_cmd(void)
 {
-	cdc_init();
+	if(cdc_init()) return;
 
-	cdc_get_toc((u8*)toc_buf);
+	if(cdc_get_toc((u8*)toc_buf)) return;
 	show_toc();
 
 	cdc_read_test();

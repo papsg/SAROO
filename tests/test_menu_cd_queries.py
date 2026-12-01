@@ -19,12 +19,17 @@ class MenuCDQueryTests(unittest.TestCase):
                  'cdc_get_filter_range', 'cdc_get_filter_mode', 'cdc_get_filter_connect',
                  'cdc_get_buffer_size', 'cdc_get_numsector', 'cdc_get_actsize',
                  'cdc_get_sector_info', 'cdc_auth_status', 'cdc_get_file_scope',
-                 'cdc_set_size', 'cdc_auth_device', 'jhl_auth_hack')
+                 'cdc_set_size', 'cdc_auth_device', 'jhl_auth_hack', 'cdblock_check',
+                 'cdc_init', 'cd_cmd')
         header = (source / 'main.h').read_bytes()
         ticks = re.search(rb'^#define MS2TICK\b[^\n]+', header, re.M).group()
+        progress = re.search(rb'^#define CDC_PROGRESS_TIMEOUT\b[^\n]+', raw, re.M).group()
         timer = function(header.replace(b'static inline int timer_reached',
                                         b'static int timer_reached'), 'timer_reached')
-        code = ticks + b'\n' + timer + b''.join(function(raw, name) for name in names)
+        code = ticks + b'\n' + progress + b'\n' + timer + b''.join(function(raw, name) for name in names)
+        # Run the actual cdc_file_test admission prefix without its later media reads.
+        file_test = function(raw, 'cdc_file_test')
+        code += file_test[:file_test.index(b'\tshow_toc();')] + b'\tshow_toc();\n}\n'
         # Model only the relocated routine's storage and call.
         for original, replacement in (
             (b'memcpy((u8*)0x06080000, cdc_auth_hram, 0x400);',
@@ -44,7 +49,7 @@ class MenuCDQueryTests(unittest.TestCase):
             '-O1', '-fsanitize=address,undefined', '-fno-omit-frame-pointer']
         result = subprocess.run(
             [*shlex.split(os.environ.get('CC', 'cc')), '-std=gnu11', '-g',
-             '-Wall', '-Wextra', '-Werror', *flags, '-I', str(cls.target),
+             '-Wall', '-Wextra', '-Werror', '-Wno-unused-variable', *flags, '-I', str(cls.target),
              str(ROOT / 'tests/menu_cd_queries.c'), '-o', str(cls.binary)],
             capture_output=True, text=True, timeout=60)
         (cls.target / 'compile.log').write_text(result.stdout + result.stderr)
@@ -72,6 +77,22 @@ class MenuCDQueryTests(unittest.TestCase):
 
     def test_device_authentication_propagates_errors(self):
         self.scenario('device')
+
+    def test_console_authentication_has_outer_deadline(self):
+        for suffix in ('', '-wrap'):
+            with self.subTest(suffix=suffix):
+                self.scenario('device-timeout' + suffix)
+
+    def test_console_status_poll_has_outer_deadline(self):
+        for suffix in ('', '-wrap'):
+            with self.subTest(suffix=suffix):
+                self.scenario('check-timeout' + suffix)
+
+    def test_console_setup_stops_at_first_error(self):
+        self.scenario('check-setup')
+
+    def test_console_toc_callers_stop_on_setup_and_toc_errors(self):
+        self.scenario('console-init')
 
     def test_terminal_authentication_error_restores_sector_size(self):
         self.scenario('terminal-auth')

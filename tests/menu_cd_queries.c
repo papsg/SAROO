@@ -6,7 +6,8 @@
 typedef uint8_t u8;
 typedef uint32_t u32;
 typedef struct { uint16_t cr1, cr2, cr3, cr4; } CDCMD;
-enum { HIRQ_ESEL=0x40, HIRQ_EFLS=0x200, STATUS_PAUSE=1, STATUS_SEEK=4, STATUS_OPEN=6, STATUS_NODISC=7,
+typedef struct { int unused; } CdcFile;
+enum { HIRQ_ESEL=0x40, HIRQ_EFLS=0x200, STATUS_BUSY=0, STATUS_PAUSE=1, STATUS_SEEK=4, STATUS_OPEN=6, STATUS_NODISC=7,
        STATUS_RETRY=8, STATUS_ERROR=9, STATUS_FATAL=10 };
 static unsigned raw_status, raw_reads, pause_read;
 static u32 tick, tick_step;
@@ -34,11 +35,16 @@ struct step { unsigned command; int result; CDCMD reply; };
 static struct step steps[100];
 static unsigned step_count, position, go_count, wait_count, print_count;
 static int auth_go_result;
+static int wait_failures, setup_error_at, setup_error, setup_calls;
+static u32 toc_storage[102], *toc_buf = toc_storage;
+static int toc_result, toc_calls, toc_show_calls, read_test_calls;
 
 static void reset(void)
 {
     step_count=position=go_count=wait_count=print_count=0;
     auth_go_result=0;
+    wait_failures=0; setup_error_at=-1; setup_error=0; setup_calls=0;
+    toc_result=toc_calls=toc_show_calls=read_test_calls=0;
     raw_status = STATUS_PAUSE << 8;
     raw_reads = pause_read = tick = tick_step = tick_reads = 0;
     memset(auth_copy, 0, sizeof auth_copy);
@@ -68,8 +74,24 @@ static int wait_hirq(int mask)
 {
     assert(mask==HIRQ_EFLS);
     ++wait_count;
+    if (wait_failures < 0) return -3;
+    if (wait_failures > 0) { --wait_failures; return -3; }
     return 0;
 }
+static int setup(int stage)
+{
+    assert(setup_calls++ == stage);
+    return stage == setup_error_at ? setup_error : 0;
+}
+static int cdc_abort_file(void) { return setup(0); }
+static int cdc_cdb_init(int n) { assert(!n); return setup(1); }
+static int cdc_end_trans(int *n) { assert(!n); return setup(2); }
+static int cdc_reset_selector(int n, int m)
+{ assert(n == 0xfc && !m); return setup(3); }
+static int cdc_get_toc(u8 *p)
+{ assert(p == (u8*)toc_buf); ++toc_calls; return toc_result; }
+static void show_toc(void) { ++toc_show_calls; }
+static void cdc_read_test(void) { ++read_test_calls; }
 static void printk(const char *format, ...)
 {
     (void)format;
@@ -215,6 +237,74 @@ static void test_device(void)
     assert(cdc_auth_device()==4 && print_count==1 && wait_count==1);
 }
 
+static void test_device_timeout(int wrap)
+{
+    reset();
+    tick = wrap ? UINT32_MAX - 1 : 0;
+    tick_step = MS2TICK(5000);
+    wait_failures = -1;
+    expect(0xe000, 0, 0, 0, 0, 0);
+    assert(cdc_auth_device() == -3);
+    assert(position == 1 && wait_count == 2 && tick_reads == 3);
+
+    reset();
+    tick_step = MS2TICK(4000);
+    wait_failures = 1;
+    expect(0xe000, 0, 0, 0, 0, 0);
+    expect(0xe100, 0, 0, 4, 0, 0);
+    assert(cdc_auth_device() == 4);
+    assert(position == 2 && wait_count == 2);
+}
+
+static void test_check_timeout(int wrap)
+{
+    reset();
+    tick = wrap ? UINT32_MAX - 1 : 0;
+    tick_step = MS2TICK(5000);
+    expect(0, 0, STATUS_SEEK << 8, 0, 0, 0);
+    expect(0, 0, STATUS_RETRY << 8, 0, 0, 0);
+    assert(cdblock_check() == -3);
+    assert(position == 2 && setup_calls == 4 && tick_reads == 3);
+}
+
+static void test_check_setup_errors(void)
+{
+    for (int stage = 0; stage < 4; ++stage) {
+        for (unsigned e = 0; e < sizeof errors / sizeof *errors; ++e) {
+            reset();
+            setup_error_at = stage;
+            setup_error = errors[e];
+            assert(cdblock_check() == errors[e]);
+            assert(setup_calls == stage + 1 && !position && !wait_count);
+        }
+    }
+}
+
+static void test_console_init(void)
+{
+    for (int caller=0; caller<2; ++caller) {
+        for (int stage=0; stage<4; ++stage) {
+            reset();
+            setup_error_at=stage; setup_error=-5;
+            if (caller) cdc_file_test(); else cd_cmd();
+            assert(setup_calls==stage+1 && !toc_calls && !toc_show_calls && !read_test_calls);
+        }
+        reset(); toc_result=-3;
+        if (caller) cdc_file_test(); else cd_cmd();
+        assert(setup_calls==4 && toc_calls==1 && !toc_show_calls && !read_test_calls);
+
+        reset();
+        if (caller) cdc_file_test(); else cd_cmd();
+        assert(setup_calls==4 && toc_calls==1 && toc_show_calls==1);
+        assert(read_test_calls==!caller);
+    }
+    for (int stage=0; stage<4; ++stage) {
+        reset(); setup_error_at=stage; setup_error=errors[stage%3];
+        assert(cdc_init()==setup_error);
+        assert(setup_calls==stage+1);
+    }
+}
+
 static void test_terminal_auth(void)
 {
     for (unsigned flags = 0; flags < 0x80; flags += 0x10) {
@@ -300,6 +390,12 @@ int main(int argc, char **argv)
     else if(!strcmp(argv[1],"auth")) test_auth();
     else if(!strcmp(argv[1],"restore")) test_restore();
     else if(!strcmp(argv[1],"device")) test_device();
+    else if(!strncmp(argv[1],"device-timeout",14))
+        test_device_timeout(strstr(argv[1],"-wrap") != NULL);
+    else if(!strncmp(argv[1],"check-timeout",13))
+        test_check_timeout(strstr(argv[1],"-wrap") != NULL);
+    else if(!strcmp(argv[1],"check-setup")) test_check_setup_errors();
+    else if(!strcmp(argv[1],"console-init")) test_console_init();
     else if(!strcmp(argv[1],"terminal-auth")) test_terminal_auth();
     else if (!strncmp(argv[1], "pre-timeout", 11))
         test_pre_timeout(strstr(argv[1], "-wrap") != NULL);

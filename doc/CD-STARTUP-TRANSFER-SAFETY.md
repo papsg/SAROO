@@ -1,5 +1,24 @@
 # CD startup, transfer and save metadata safety
 
+## Stop the stock disc console on failed setup or stalled progress
+
+Adapted from paps-g `63e0e2b4`, `544f2b10` and `56980390` (audit entries
+24, 26 and 76). The stock serial-console authentication and status loops
+now return `-3` after ten seconds without completion. That limit is a SAROO
+operational policy; it is not a Sega optical-drive maximum. The console's
+CD-block check stops at the first failed abort, initialize, DataEnd or
+selector-reset command. Its file-test and `cd_cmd` routes stop before
+displaying a TOC if initialization or GetTOC fails. Successful command order
+and the normal game-launch path are unchanged.
+
+Sega defines the drive states and command-result handling in [CD Communication
+Interface ST-162-062094, §4.1, printed pp. 33–35](https://antime.kapsi.fi/sega/files/ST-162-062094.pdf#page=21)
+and [§8.2.1, functions 1.7 and 1.10, printed pp. 78–81](https://antime.kapsi.fi/sega/files/ST-162-062094.pdf#page=66).
+Run `python3 tests/test_menu_cd_queries.py` to exercise the extracted
+production functions with setup failures, successful controls, stalled waits
+and counter wrap. The SuperH menu also builds with the pinned local Yaul
+image. These host checks do not qualify physical-drive timing.
+
 ## Read subcode safely after a drive stop
 
 Adapted from paps-g `555eb231` (MCU-CDC-018) for the public v0.8-derived
