@@ -2,8 +2,10 @@
 #include "coupled-harness.inc"
 #include "disc-api.h"
 #define PLAYTYPE_SECTOR 1
+#define PLAYTYPE_FILE 2
 #define PLAYTYPE_DIR 3
 #define STAT_PAUSE 1
+#define STAT_PLAY 3
 #define STAT_OPEN 6
 #define STAT_NODISC 7
 #define STAT_WAIT 0x80
@@ -19,6 +21,7 @@ static u16 SSCR1, SSCR2, SSCR3, SSCR4;
 static FIL track_fp[100];
 static struct {
     int status, track_num, has_subrw, play_type, play_wait, pause_request;
+    int play_pos_types, max_repeat, repcnt;
     u8 subrw_active, subrw_wp, subrw_rp, subrw_flags;
     u8 track, index, ctrladdr, options, trans_type, trans_block_start;
     u16 cr3, cr4;
@@ -38,6 +41,7 @@ static char mdisc_str[16];
 static int sector_delay_force=-1,play_delay_force=-1,pend_delay_force=-1;
 static int sector_delay,play_delay,pend_delay;
 static int present=1,identify_result,identifies,discoveries,parse_error,find_error,alloc_error;
+static int close_error;
 static unsigned card_samples;
 static void set_status(u8 state) { assert(cdb.status==state); }
 static int file_info_report, file_info_starts;
@@ -86,7 +90,7 @@ static void config_led(int event) { assert(event==LEDEV_SCFG_ERROR);config_error
 static int find_disc(char *name) { (void)name;return 0; }
 /* Actual worker/helper bodies; notifications/preemption are deterministic stubs. */
 static int pause_waits,pause_wakes,pause_acks,pause_allow_ack=1,pause_after=3;
-static int buf_fad_start,buf_fad_end,require_quiescence,pause_active;
+static int buf_fad_start,buf_fad_end,buf_fad_size,require_quiescence,pause_active;
 #if __has_include("sector_overlay.h")
 #include "sector_overlay.h"
 static inline void invalidate_sector_cache(void) { buf_fad_start=buf_fad_end=0; }
@@ -143,7 +147,11 @@ static void wait_pause_ok(void)
 }
 #include "pause-disc.inc"
 static FRESULT disc_close(FIL *fp)
-{ assert(!pause_irq_mask && (!require_quiescence || !cdb.play_type));return f_close(fp); }
+{
+    assert(!pause_irq_mask && (!require_quiescence || !cdb.play_type));
+    FRESULT result=f_close(fp);
+    return result ? result : close_error ? FR_DISK_ERR : FR_OK;
+}
 #define parse_iso real_parse_iso
 #define f_close disc_close
 #include "disc-core.inc"
@@ -254,6 +262,7 @@ static void gif_decode_exit(void) {}
 #define SSCMD_FIRSTDISC 15
 #define SSCMD_ROMDISC 16
 #define SSCMD_SAVE_ACK 0x20
+#define SSCMD_STARTUP 13
 static int menu_step(int index)
 {
     int retv=0;u32 cmd=SSCMD_LOADDISC,save_cmd=cmd;SS_ARG=index;
@@ -262,6 +271,41 @@ static int menu_step(int index)
     }
     return SS_ARG;
 }
+/* Only catalog, artwork, track-index conversion and MMIO are modeled.
+ * Startup, reader retirement, image/PCM loaders, FatFs and saves are real. */
+static unsigned startup_services;
+static int startup_pending;
+static int list_disc(int category,int show)
+{
+    assert(!category && !show && !startup_services && mounted_disc==-1 &&
+           !cdb.track_num && !cdb.play_type && !pause_irq_mask);
+    startup_pending=next_disc;
+    startup_services++;
+    return 0;
+}
+static void cover_init(void) { assert(startup_services==1);startup_services++; }
+static void gif_decode_init(void) { assert(startup_services==2);startup_services++; }
+static u32 track_to_fad(u16 index)
+{
+    assert(cdb.track_num==1 && (index==0x0100 || index==0x0163));
+    return index==0x0100?cdb.tracks[0].fad_start:cdb.tracks[0].fad_end;
+}
+/* The backup fixture's command bridge only accepts backup opcodes. */
+static u16 startup_command;
+#undef SS_CMD
+#define SS_CMD startup_command
+static u16 startup_step(void)
+{
+    int retv=0;u32 cmd=SSCMD_STARTUP|SSCMD_SAVE_ACK;
+    SS_ARG=0xa5a5;SS_CMD=cmd;
+    switch (cmd & ~SSCMD_SAVE_ACK) {
+#include "menu-startup.inc"
+    }
+    assert(!SS_CMD);
+    return SS_ARG;
+}
+#undef SS_CMD
+#define SS_CMD (*test_command())
 static void make_iso(const char *dir,const char *id,unsigned size)
 {
     assert(strlen(id)==16 && f_mkdir(dir)==0);
@@ -269,6 +313,13 @@ static void make_iso(const char *dir,const char *id,unsigned size)
     u8 header[2048]={0};memcpy(header,"SEGA SEGASATURN ",16);memcpy(header+32,id,16);
     FIL fp;UINT count;assert(f_open(&fp,name,FA_CREATE_NEW|FA_WRITE)==0);
     assert(f_write(&fp,header,size,&count)==0 && count==size);assert(f_close(&fp)==0);
+}
+static void make_pcm(const char *name)
+{
+    FIL fp;UINT count;u8 samples[2352]={0};
+    assert(!f_open(&fp,name,FA_CREATE_NEW|FA_WRITE));
+    assert(!f_write(&fp,samples,sizeof samples,&count) && count==sizeof samples);
+    assert(!f_close(&fp));
 }
 static void write_config(const void *text,unsigned size)
 {
@@ -321,6 +372,79 @@ static void live_session(int state)
         assert(sro_bup_write(dev,&request,retry,0)==0);reload_buffers();
         check_record(dev,&request,retry);check_record(dev,&neighbor,keep);free(retry);
     }
+}
+/* Twelve media-backed menu returns: four music choices, six reader states
+ * and two failure/retry paths, all with a pending backup write. */
+static void startup_handoff(const char *mode,int value)
+{
+    int music=!strcmp(mode,"startup-music")?value:0;
+    int reader=!strcmp(mode,"startup-reader");
+    int failure=!strcmp(mode,"startup-failure");
+    if(music==1 || music==3)make_pcm("/SAROO/bgsound.pcm");
+    if(music>=2)make_pcm("/SAROO/bgsound_r.pcm");
+
+    fixture(0,32);
+    BUPDIR request=target;request.date++;
+    u8 *retry=data_bytes(request.data_size,81);
+    fault="write-error";fault_target=0;fault_nth=1;armed=1;
+    assert(sro_bup_write(0,&request,retry,0)==BUP_BROKEN && phase(0)==2);
+    armed=0;
+    u8 snapshot[sizeof test_shared];memcpy(snapshot,test_shared,sizeof snapshot);
+    PendingSave saved[2];memcpy(saved,pending_save,sizeof saved);
+    int slot=ss_index,header=sm_index0,window=sm_index1;
+    reset_counts();next_disc=1;
+    if(reader || (failure && value==0)) {
+        cdb.status=STAT_PLAY;
+        cdb.play_type=reader?(value/2==0?PLAYTYPE_SECTOR:
+            value/2==1?PLAYTYPE_DIR:PLAYTYPE_FILE):PLAYTYPE_SECTOR;
+        pause_active=reader && (value&1);
+        cdb.play_wait=1;
+        if(cdb.play_type==PLAYTYPE_DIR) {
+            cdb.rdir_state=2;cdb.cdir_pfnum=200;cdb.cdir_drend=1;
+        }
+    }
+    require_quiescence=1;
+    buf_fad_start=150;buf_fad_end=160;buf_fad_size=4;
+    if(failure && value==0)pause_allow_ack=0;
+    if(failure && value==1)close_error=1;
+    u16 reply=startup_step();
+    if(failure) {
+        assert(reply==0 && next_disc==1 && !startup_services);
+        if(value==0) {
+            assert(pause_waits==500 && !pause_acks && mounted_disc==0 &&
+                   cdb.track_num==1 && cdb.play_type==PLAYTYPE_SECTOR &&
+                   track_fp[0].obj.fs);
+            pause_allow_ack=1;pause_worker();
+        } else {
+            assert(mounted_disc==-1 && !cdb.track_num && !track_fp[0].obj.fs);
+        }
+        close_error=0;
+        assert(startup_step()==SSCMD_SAVE_ACK);
+    } else {
+        assert(reply==SSCMD_SAVE_ACK);
+    }
+    assert(startup_services==3 && startup_pending==-1 && next_disc==-1 &&
+           mounted_disc==-1);
+    assert(!buf_fad_start && !buf_fad_end && !buf_fad_size);
+    if(reader)assert(pause_waits==3 && pause_acks==1 && !cdb.rdir_state);
+    assert(cdb.track_num==(music!=0) && cdb.play_type==(music?PLAYTYPE_SECTOR:0));
+    if(music)assert(cdb.tracks[0].mode==3 && TRACK_SIZE(&cdb.tracks[0])==2352 &&
+        cdb.max_repeat==(music==2?15:0) && cdb.play_fad_start==150 &&
+        cdb.play_fad_end==151);
+
+    present=0;swap_step();swap_step();present=1;swap_step();
+    assert(startup_pending==-1 && next_disc==-1 && mounted_disc==-1 &&
+           !identifies && !discoveries);
+    assert(cdb.track_num==(music!=0) && cdb.play_type==(music?PLAYTYPE_SECTOR:0));
+    assert(!memcmp(snapshot,test_shared,sizeof snapshot) &&
+           !memcmp(saved,pending_save,sizeof saved));
+    assert(ss_index==slot && sm_index0==header && sm_index1==window &&
+           !api_reads && !api_writes);
+    assert(!sro_bup_write(0,&request,retry,0));
+    reload_buffers();
+    check_record(0,&request,retry);check_record(0,&neighbor,keep);
+    free(retry);
+    assert(!menu_step(1) && ss_index==2);
 }
 static void swap_failure(int value)
 {
@@ -539,6 +663,7 @@ int main(int argc,char **argv)
     else if(!strcmp(mode,"configuration-defaults"))configuration_defaults();
     else if(!strcmp(mode,"nongame"))nongame_session(value);
     else if(!strcmp(mode,"session")) live_session(value);
+    else if(!strncmp(mode,"startup-",8)) startup_handoff(mode,value);
     else if(!strcmp(mode,"menu")) {
         assert(menu_step(value)==0 && ss_index==(value?2:1));
         assert(api_reads && (value?!memcmp(test_shared,(u8[65536]){0},65536):1));

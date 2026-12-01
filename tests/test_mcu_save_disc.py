@@ -17,6 +17,18 @@ class DiscSaveSessionTests(MCUSaveTest):
         for index in (0,1):
             with self.subTest(index=index): self.invoke('menu',index)
 
+    def test_menu_startup_retires_prior_swap_before_card_reinsertion(self):
+        for music in range(4):
+            with self.subTest(music=music): self.invoke('startup-music',music)
+
+    def test_menu_startup_waits_for_each_reader_before_retiring_swap(self):
+        for reader in range(6):
+            with self.subTest(reader=reader): self.invoke('startup-reader',reader)
+
+    def test_failed_menu_startup_preserves_pending_swap_for_retry(self):
+        for failure in range(2):
+            with self.subTest(failure=failure): self.invoke('startup-failure',failure)
+
     def test_failed_swap_waits_for_reinsertion_and_preserves_request(self):
         for fault in range(1,6):
             with self.subTest(fault=fault): self.invoke('swap-failure',fault)

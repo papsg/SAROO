@@ -152,6 +152,7 @@ class MCUSaveTest(unittest.TestCase):
             begin = disc.index(b'int parse_iso(')
             close = disc.index(b'static int close_tracks(int count)\n{') if b'static int close_tracks(int count)\n{' in disc else disc.index(b'int unload_disc(')
             parts = [disc[disc.index(b'int get_gameid('):disc.index(b'int load_pcm(')],
+                     disc[disc.index(b'int load_pcm('):disc.index(b'int parse_iso(')],
                      disc[begin:disc.index(b'\n}', begin)+2],
                      disc[close:disc.index(b'int find_cue_iso(')]]
             if b'static int join_path(' in disc:
@@ -198,6 +199,11 @@ class MCUSaveTest(unittest.TestCase):
                 code = b'static int service_tray(void) { int retv = 0;\n' + main[begin:end] + b'\nreturn 0;\n}'
             (cls.target / 'swap.inc').write_bytes(code + b'\n')
             (cls.target / 'menu-load.inc').write_bytes(load_case(main))
+            startup = main.index(b'case SSCMD_STARTUP:')
+            select = main.index(b'case SSCMD_SELECT:', startup)
+            reply = main.index(b'    save_reply:')
+            (cls.target / 'menu-startup.inc').write_bytes(
+                main[startup:select] + main[reply:startup])
             data = (source.parent / 'Main/sdio_h7.c').read_bytes(); inputs['Main/sdio_h7.c'] = data
             clock = data.index(b'#define SDCLK_LOW ')
             prefix = data[clock:data.index(b'\n', clock)+1]
