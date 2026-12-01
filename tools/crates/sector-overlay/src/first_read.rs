@@ -160,8 +160,13 @@ pub fn prepare(disc: &Disc, recipe: &Recipe, targets: &Targets) -> Result<Plan> 
     let root = pvd
         .get(156..156 + usize::from(pvd[156]))
         .ok_or("Invalid root record")?;
-    let (_, root_size) = record(root)?;
-    if root[25] & 2 == 0 || !(68..=65536).contains(&root_size) {
+    let root_identity = record(root)?;
+    let root_size = root_identity.1;
+    if root[25] & 2 == 0
+        || root[32] != 1
+        || root[33] != 0
+        || !(68..=65536).contains(&root_size)
+    {
         return fail("Unsupported ISO root directory");
     }
     let root_blocks = blocks(root, volume)?;
@@ -182,8 +187,18 @@ pub fn prepare(disc: &Disc, recipe: &Recipe, targets: &Targets) -> Result<Plan> 
         entries.push(item);
         at += length;
     }
-    if entries.len() < 3 || entries[0][33] != 0 || entries[1][33] != 1 || entries[2][25] & 2 != 0 {
+    if entries.len() < 3 || entries[2][25] & 2 != 0 {
         return fail("ISO file ID 2 is not the first file after dot entries");
+    }
+    for (index, id) in [(0, 0), (1, 1)] {
+        let entry = entries[index];
+        if entry[25] & 2 == 0
+            || entry[32] != 1
+            || entry[33] != id
+            || record(entry)? != root_identity
+        {
+            return fail("ISO root current/parent record differs from its PVD identity");
+        }
     }
     let (_, length) = record(entries[2])?;
     if length < 2 || length > 0x06100000 - load {

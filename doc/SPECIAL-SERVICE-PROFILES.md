@@ -61,6 +61,19 @@ defines the attribute/unit/gap interpretation. Metadata and
 file sectors used by inspection must match bytes captured during complete FILE
 hashing; later reads cannot silently change the inspected layout.
 
+The optional first-read compiler also checks the ISO root's reserved current
+and parent records: both must be directories with the expected one-byte IDs,
+and their extent and length must match the primary volume descriptor's root.
+[ECMA-119 second edition §§6.8.2.2, 7.5.1, 7.6.2 and 9.1.11](https://ecma-international.org/wp-content/uploads/ECMA-119_2nd_edition_december_1987.pdf)
+defines those identities, including the root's self-parent relationship.
+This is the distinct public host-compiler finding in audit entry 73; paps-g's
+private SSR-079 correction applies to a separate retained-log mapper and
+informed the validation, but that diagnostic was not ported. Seven malformed
+synthetic MODE1/CUE inputs passed the prior compiler and now refuse before
+an output pack is created; a valid input, extended attributes, interleaving,
+complete-file hashing and decoder controls continue to pass. This is input
+admission, not full ISO conformance or physical game qualification.
+
 ABI4 retains the 24-byte header and 348-byte records. Bytes24–47 of its first
 record hold six big-endian descriptor words:
 

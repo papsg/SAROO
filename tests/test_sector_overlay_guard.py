@@ -178,3 +178,38 @@ class FirstFileRecipeTests(unittest.TestCase):
                 result,pack=self.compile(source)
                 self.assertNotEqual(result.returncode,0)
                 self.assertFalse(pack.exists())
+
+    def test_first_read_root_prefix_matches_its_pvd_identity(self):
+        source, _, _, _ = self.source()
+        result, pack = self.compile(source)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(pack.exists())
+
+        for name in ('root-name', 'current-file', 'parent-file',
+                     'current-lba', 'parent-lba', 'current-size', 'parent-size'):
+            with self.subTest(name=name), tempfile.TemporaryDirectory(dir=self.fixture.output) as folder:
+                self.path = Path(folder)
+                source, raws, _, _ = self.source()
+                lba = 16 if name == 'root-name' else 20
+                raw = bytearray(raws[lba])
+                offset = 16 + (156 if lba == 16 else 0)
+                if name == 'root-name':
+                    raw[offset + 33] = 1
+                else:
+                    if name.startswith('parent'):
+                        offset += 34
+                    if name.endswith('file'):
+                        raw[offset + 25] &= ~2
+                    elif name.endswith('lba'):
+                        struct.pack_into('<I', raw, offset + 2, 19)
+                        struct.pack_into('>I', raw, offset + 6, 19)
+                    else:
+                        struct.pack_into('<I', raw, offset + 10, 1024)
+                        struct.pack_into('>I', raw, offset + 14, 1024)
+                raws[lba] = overlay.canonical(raw)
+                track = self.path / 'first.bin'
+                track.write_bytes(b''.join(raws))
+                source['tracks'][0]['sha256'] = hashlib.sha256(track.read_bytes()).hexdigest()
+                result, pack = self.compile(source)
+                self.assertNotEqual(result.returncode, 0, name)
+                self.assertFalse(pack.exists(), name)
