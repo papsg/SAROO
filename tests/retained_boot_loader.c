@@ -17,6 +17,30 @@ static UINT returned, requested;
 static int open_result, read_result, close_result;
 static u32 stack, reset;
 static unsigned reads, closes, vector_reads, entries, stack_sets, control_sets, errors;
+static unsigned handoffs, barriers;
+static u32 irq_mask, basepri, faultmask;
+static struct { u32 CTRL, LOAD, VAL; } tick;
+static struct { u32 ICER[8], ICPR[8]; } nvic;
+static struct { u32 ICSR; } scb;
+#define SysTick (&tick)
+#define NVIC (&nvic)
+#define SCB (&scb)
+enum { SCB_ICSR_PENDSTCLR_Msk = 1U << 25, SCB_ICSR_PENDSVCLR_Msk = 1U << 27 };
+
+static void __attribute__((unused)) __disable_irq(void) { assert(!irq_mask); irq_mask = 1; }
+static void __attribute__((unused)) __DSB(void) { assert(irq_mask); barriers++; }
+static void __attribute__((unused)) __ISB(void) { barriers++; }
+static void __attribute__((unused)) __set_BASEPRI(u32 value) { assert(irq_mask && value == 0); basepri = value; }
+static void __attribute__((unused)) __set_FAULTMASK(u32 value) { assert(irq_mask && value == 0); faultmask = value; }
+static void __attribute__((unused)) __enable_irq(void)
+{
+    assert(irq_mask && barriers >= 2 && !basepri && !faultmask);
+    assert(!tick.CTRL && !tick.LOAD && !tick.VAL);
+    assert(scb.ICSR == (SCB_ICSR_PENDSTCLR_Msk | SCB_ICSR_PENDSVCLR_Msk));
+    for (unsigned i = 0; i < 8; ++i)
+        assert(nvic.ICER[i] == 0xffffffffU && nvic.ICPR[i] == 0xffffffffU);
+    irq_mask = 0; handoffs++;
+}
 
 static int f_open(FIL *file, const char *name, int mode)
 {
@@ -37,9 +61,9 @@ static u32 boot_word(u32 address)
     assert(address == 0 || address == 4); vector_reads++;
     return address ? reset : stack;
 }
-static void __set_MSP(u32 value) { assert(value == stack); stack_sets++; }
-static void __set_CONTROL(u32 value) { assert(value == 0); control_sets++; }
-static void entered(void) { entries++; }
+static void __set_MSP(u32 value) { assert(value == stack && handoffs == 1 && !irq_mask); stack_sets++; }
+static void __set_CONTROL(u32 value) { assert(value == 0 && stack_sets == 1); control_sets++; }
+static void entered(void) { assert(handoffs == 1 && barriers >= 3 && !irq_mask); entries++; }
 static void (*boot_entry(u32 address))(void) { assert(address == reset); return entered; }
 #include "loader.inc"
 
@@ -48,6 +72,10 @@ static void initialize(void)
     size = returned = 512; stack = 0x20010000; reset = 0x101;
     open_result = read_result = close_result = 0;
     reads = closes = vector_reads = entries = stack_sets = control_sets = errors = requested = 0;
+    handoffs = barriers = irq_mask = 0;
+    basepri = 3; faultmask = 1;
+    tick.CTRL = 7; tick.LOAD = 31; tick.VAL = 12;
+    memset(&nvic, 0, sizeof(nvic)); scb.ICSR = 0;
 }
 
 static int run(const char *name, int enter, unsigned expected_reads, unsigned expected_vectors)
@@ -56,6 +84,7 @@ static int run(const char *name, int enter, unsigned expected_reads, unsigned ex
     int ok = entries == (unsigned)enter && reads == expected_reads &&
         closes == (unsigned)!open_result && vector_reads == expected_vectors &&
         stack_sets == (unsigned)enter && control_sets == (unsigned)enter &&
+        handoffs == (unsigned)enter &&
         errors == (unsigned)!enter && (!reads || requested == size);
     printf("%s size=%llu status=%d count=%u read_calls=%u request=%u vector_reads=%u entry=%u\n",
            name, (unsigned long long)size, read_result, returned, reads, requested, vector_reads, entries);

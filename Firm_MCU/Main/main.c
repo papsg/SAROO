@@ -375,8 +375,25 @@ void load_app(void)
 
 	printk("Start app ...        \n\n\n\n\n\n\n\n");
 	void (*entry)(void) = (void*)reset;
+	/* Leave the old scheduler no interrupt source to deliver while the App
+	 * installs its vectors. Re-enable PRIMASK for older App images. */
+	__disable_irq();
+	SysTick->CTRL = 0;
+	SysTick->LOAD = 0;
+	SysTick->VAL = 0;
+	for (unsigned i = 0; i < 8; i++) {
+		NVIC->ICER[i] = 0xffffffffU;
+		NVIC->ICPR[i] = 0xffffffffU;
+	}
+	SCB->ICSR = SCB_ICSR_PENDSTCLR_Msk | SCB_ICSR_PENDSVCLR_Msk;
+	__DSB();
+	__ISB();
+	__set_BASEPRI(0);
+	__set_FAULTMASK(0);
+	__enable_irq();
 	__set_MSP(stack);
 	__set_CONTROL(0);
+	__ISB();
 	entry();
 }
 #endif
@@ -460,6 +477,8 @@ void led_task(void *arg)
 
 int main(void)
 {
+	/* Startup has retired inherited IRQ state and selected this image's vectors. */
+	__enable_irq();
 	osKernelInitialize();
 
 	osThreadAttr_t attr;

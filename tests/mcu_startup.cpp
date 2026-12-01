@@ -22,12 +22,30 @@ struct StartupRegister {
         return *this;
     }
 };
-static struct { StartupRegister CPACR, VTOR; } scb;
+enum { SCB_ICSR_PENDSTCLR_Msk = 1U << 25, SCB_ICSR_PENDSVCLR_Msk = 1U << 27 };
+static struct { StartupRegister CPACR, VTOR; uint32_t ICSR; } scb;
 #define SCB (&scb)
+static struct { uint32_t CTRL = 7, LOAD = 31, VAL = 12; } systick;
+#define SysTick (&systick)
+static struct { uint32_t ICER[8] = {}, ICPR[8] = {}; } nvic;
+#define NVIC (&nvic)
+static unsigned barriers;
+[[maybe_unused]] static void __DSB() { ++barriers; }
+[[maybe_unused]] static void __ISB() { ++barriers; }
+static void assert_sources_retired()
+{
+    assert(systick.CTRL == 0 && systick.LOAD == 0 && systick.VAL == 0);
+    for (unsigned i = 0; i < 8; ++i) {
+        assert(nvic.ICER[i] == 0xffffffffU && nvic.ICPR[i] == 0xffffffffU);
+    }
+    assert(scb.ICSR == (SCB_ICSR_PENDSTCLR_Msk | SCB_ICSR_PENDSVCLR_Msk));
+}
 static uint32_t __Vectors;
 static void NVIC_SetPriorityGrouping(unsigned group)
 {
     assert(accesses == expected_accesses);
+    assert_sources_retired();
+    assert(barriers >= 2);
     priority_group = group;
 }
 
@@ -58,6 +76,8 @@ int main(int argc, char **argv)
     expected_accesses = std::strtoul(argv[3], nullptr, 0);
     issuing = before;
     SystemInit();
+    assert_sources_retired();
+    assert(barriers == 4);
     assert(accesses == expected_accesses && issuing == (before | expected_accesses));
     assert(priority_group == 3 && scb.VTOR.value == (uint32_t)(uintptr_t)&__Vectors);
 #ifdef BOOT

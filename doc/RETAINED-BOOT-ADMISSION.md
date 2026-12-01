@@ -79,6 +79,8 @@ Menu/FPGA and existing firmware feature selections remain unchanged.
 
 These checks do not establish real FatFs/processor reads, installed-loader
 behavior, image authenticity, complete instructions, sufficient runtime stack,
-RTOS/PSP/MSP/CONTROL, interrupt/cache handoff or returning-entry safety. They do
-not qualify a complete safe bootloader, physical SD/Saturn or games. No hardware
+RTOS/PSP/MSP/CONTROL, interrupt/cache handoff or returning-entry safety. The
+later [interrupt handoff repair](BOOT-APP-INTERRUPT-HANDOFF.md) checks that
+separate conditional path; this admission fixture alone does not qualify a
+complete safe bootloader, physical SD/Saturn or games. No hardware
 operation, firmware installation, new runtime task or diagnostic feature occurred.

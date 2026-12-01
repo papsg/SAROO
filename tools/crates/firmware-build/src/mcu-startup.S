@@ -14,6 +14,12 @@
 .global Reset_Handler
 .thumb_func
 Reset_Handler:
+    cpsid i
+    movs r0, #0
+    msr basepri, r0
+    msr faultmask, r0
+    msr control, r0
+    isb
     bl SystemInit
     ldr r0, =_sidata
     ldr r1, =_sdata

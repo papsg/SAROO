@@ -11,6 +11,19 @@ uint32_t SystemCoreClock = 400000000;
 
 void SystemInit (void)
 {
+	/* A BootLoader-to-App branch is not a hardware reset. Retire its tick and
+	 * external IRQ state before selecting this image's vector table. */
+	SysTick->CTRL = 0;
+	SysTick->LOAD = 0;
+	SysTick->VAL = 0;
+	for (unsigned i = 0; i < 8; i++) {
+		NVIC->ICER[i] = 0xffffffffU;
+		NVIC->ICPR[i] = 0xffffffffU;
+	}
+	SCB->ICSR = SCB_ICSR_PENDSTCLR_Msk | SCB_ICSR_PENDSVCLR_Msk;
+	__DSB();
+	__ISB();
+
 	/* ES0392 §2.2.10 limits AXI SRAM read issuing on revisions Y and W. */
 	if ((DBGMCU->IDCODE >> 16) == 0x1003U) {
 		*((__IO uint32_t *)0x51008108U) |= 1U;
@@ -73,6 +86,8 @@ void SystemInit (void)
 	NVIC_SetPriorityGrouping(3);
 
 	SCB->VTOR = (uint32_t)&__Vectors;
+	__DSB();
+	__ISB();
 }
 
 

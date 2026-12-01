@@ -240,6 +240,12 @@ Reset_Handler    PROC
         IMPORT  SystemInit
         IMPORT  __main
 
+                 CPSID   I
+                 MOVS    R0, #0
+                 MSR     BASEPRI, R0
+                 MSR     FAULTMASK, R0
+                 MSR     CONTROL, R0
+                 ISB
                  LDR     R0, =SystemInit
                  BLX     R0
                  LDR     R0, =__main
