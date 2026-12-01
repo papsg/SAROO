@@ -15,6 +15,7 @@ static unsigned events[16], count, checks, supplied;
 static int operation_result, listed, first_pcm, second_pcm, pause_result;
 static int fpga_result, flash_result;
 static int reader_open;
+static int next_disc = -1;
 static u32 buf_fad_start, buf_fad_end, buf_fad_size;
 static struct { u32 CR1; } timer2, timer6;
 static struct {
@@ -71,6 +72,8 @@ static int unload_disc(void)
     event(23);
     assert(!cdb.play_type);
     reader_open=0;
+    /* The real generic unloader retires the pending request before close. */
+    next_disc=-1;
     return operation_result;
 }
 static int load_disc(int index, int start_save)
@@ -359,6 +362,38 @@ static void startup_reader(void)
     }
 }
 
+static void startup_pending(void)
+{
+    for (unsigned tag=0;tag<=SSCMD_SAVE_ACK;tag+=SSCMD_SAVE_ACK) {
+        next_disc=7;
+        reader_open=1;
+        pause_result=-1;
+        operation_result=0;
+        call(SSCMD_STARTUP | tag,0);
+        SEQUENCE(22);
+        assert(next_disc==7 && reader_open && buf_fad_size==99);
+
+        pause_result=0;
+        operation_result=-2;
+        call(SSCMD_STARTUP | tag,0);
+        SEQUENCE(22,23);
+        assert(next_disc==7 && !reader_open && buf_fad_size==99);
+        assert(argument==(u16)(tag ? 0 : -2));
+
+        operation_result=0;
+        first_pcm=second_pcm=-2;
+        listed=0;
+        call(SSCMD_STARTUP | tag,0);
+        SEQUENCE(22,23,2,26,27,28,21);
+        assert(next_disc==-1 && !reader_open);
+
+        next_disc=9;
+        call(SSCMD_LOADDISC | tag,0xffff);
+        SEQUENCE(20,22,23);
+        assert(next_disc==-1);
+    }
+}
+
 static void reset_drain(void)
 {
     const u16 commands[] = {SSCMD_STARTUP | SSCMD_SAVE_ACK, SSCMD_SELECT | SSCMD_SAVE_ACK,
@@ -464,6 +499,7 @@ int main(int argc, char **argv)
     else if (!strcmp(argv[1], "checked-indices")) checked_indices();
     else if (!strcmp(argv[1], "startup")) startup();
     else if (!strcmp(argv[1], "startup-reader")) startup_reader();
+    else if (!strcmp(argv[1], "startup-pending")) startup_pending();
     else if (!strcmp(argv[1], "selection")) selection();
     else if (!strcmp(argv[1], "bin-directory")) bin_directory();
     else if (!strcmp(argv[1], "reset-drain")) reset_drain();

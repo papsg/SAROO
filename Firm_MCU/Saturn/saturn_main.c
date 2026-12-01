@@ -974,7 +974,12 @@ void ss_cmd_handle(void)
 
         /* The MCU can retain a live reader across a Saturn menu restart. */
         retv = pause_disc();
-        if (!retv) retv = unload_disc();
+        if (!retv) {
+            int pending_disc = next_disc;
+            retv = unload_disc();
+            /* A close error must leave the requested swap available to retry. */
+            if (retv) next_disc = pending_disc;
+        }
         if (retv) {
             /* The tagged menu requires acknowledgment to use the new catalog. */
             SS_ARG = (cmd & SSCMD_SAVE_ACK) ? 0 : retv;
