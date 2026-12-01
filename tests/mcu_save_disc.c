@@ -6,15 +6,23 @@
 #define STAT_PAUSE 1
 #define STAT_OPEN 6
 #define STAT_NODISC 7
+#define STAT_WAIT 0x80
+#define STAT_REJECT 0xff
 #define HIRQ_DCHG 0x20
+#define HIRQ_DRDY 0x02
 #define HIRQ_EFLS 0x200
+#define TRANS_FINFO_ALL 4
+#define TRANS_FINFO_ONE 5
 static int HIRQ;
+static u16 SSCR1, SSCR2, SSCR3, SSCR4;
 #include "track-layout.h"
 static FIL track_fp[100];
 static struct {
     int status, track_num, has_subrw, play_type, play_wait, pause_request;
-    u8 subrw_active;
-    int rdir_state, cdir_pfnum, cdir_drend;
+    u8 subrw_active, subrw_wp, subrw_rp, subrw_flags;
+    u8 track, index, ctrladdr, options, trans_type, trans_block_start;
+    u16 cr3, cr4;
+    int rdir_state, cdir_pfnum, cdir_drend, cdir_pfid;
     u32 root_lba, root_size, cdir_lba, cdir_size;
     u32 fad, play_fad_start, play_fad_end;
     TRACK_INFO tracks[100];
@@ -32,6 +40,14 @@ static int sector_delay,play_delay,pend_delay;
 static int present=1,identify_result,identifies,discoveries,parse_error,find_error,alloc_error;
 static unsigned card_samples;
 static void set_status(u8 state) { assert(cdb.status==state); }
+static int file_info_report, file_info_starts;
+static void file_info_set_status(u8 state) { file_info_report = state; }
+static void trans_start(void) { file_info_starts++; }
+#define set_status file_info_set_status
+#define SSLOG(...) ((void)0)
+#include "file-info.inc"
+#undef SSLOG
+#undef set_status
 static void init_toc(void) { cdb.status=STAT_PAUSE; }
 #define sprintk sprintf
 static int find_cue_iso(char *path,char *out)
@@ -168,13 +184,15 @@ static int sdcard_identify(void)
 int sd_card_insert(void) { card_samples++; return present; }
 #include "sd-reset.inc"
 static int disk_reidentify(void) { return sdio_reset(); }
-static __attribute__((unused)) void publish_open_tray(void)
+#include "tray-publish.inc"
+static void tested_publish_open_tray(void)
 {
     assert(pause_irq_mask && !cdb.play_type);
-    if (cdb.status != STAT_OPEN) HIRQ = HIRQ_DCHG | HIRQ_EFLS;
-    cdb.status = STAT_OPEN;
+    publish_open_tray();
 }
+#define publish_open_tray tested_publish_open_tray
 #include "swap.inc"
+#undef publish_open_tray
 static void swap_step(void)
 {
     if (service_tray()) {
@@ -188,6 +206,47 @@ static void remove_card(void)
     swap_step();
     assert(cdb.status == STAT_OPEN && disc_removed);
     present = 1;
+}
+static void card_removal_directory(void)
+{
+    /* A directory page is readable before removal; both forms of file-info
+     * request must stop using it after the real OPEN publisher retires it. */
+    cdb.rdir_state = 3;
+    cdb.cdir_pfid = 2;
+    cdb.cdir_pfnum = 3;
+    cdb.cdir_drend = 1;
+    cdb.root_lba = cdb.cdir_lba = 24;
+    cdb.root_size = cdb.cdir_size = 2048;
+    cdb.status = STAT_PAUSE;
+    cdb.subrw_wp = 7; cdb.subrw_rp = 3; cdb.subrw_flags = 2;
+    for (int all = 0; all <= 1; all++) {
+        cdb.cr3 = all ? 0xff : 0;
+        cdb.cr4 = all ? 0xffff : 2;
+        cdb.trans_type = 0;
+        assert(get_file_info() == HIRQ_DRDY && file_info_starts == all + 1);
+        assert(cdb.trans_type == (all ? TRANS_FINFO_ALL : TRANS_FINFO_ONE));
+        assert(SSCR2 == (all ? 18 : 6));
+    }
+    cdb.trans_type = 0;
+    present = 0;
+    swap_step();
+    assert(cdb.status == STAT_OPEN && disc_removed);
+    assert(HIRQ == (HIRQ_DCHG | HIRQ_EFLS));
+    assert(!cdb.rdir_state && !cdb.cdir_pfnum && !cdb.cdir_drend);
+    assert(!cdb.root_lba && !cdb.root_size && !cdb.cdir_lba && !cdb.cdir_size);
+    assert(cdb.subrw_wp == cdb.subrw_rp && !cdb.subrw_flags);
+    for (int all = 0; all <= 1; all++) {
+        cdb.cr3 = all ? 0xff : 0;
+        cdb.cr4 = all ? 0xffff : 2;
+        file_info_report = 0;
+        assert(!get_file_info() && file_info_report == STAT_REJECT);
+        assert(file_info_starts == 2 && !cdb.trans_type);
+    }
+    present = 1;
+    swap_step();
+    assert(cdb.status == STAT_PAUSE && !disc_removed);
+    cdb.cr3 = 0; cdb.cr4 = 2; file_info_report = 0;
+    assert(!get_file_info() && file_info_report == STAT_REJECT && file_info_starts == 2);
 }
 /* Decoder ownership is exercised by the separate actual-GIF fixture. */
 static void gif_decode_exit(void) {}
@@ -487,6 +546,7 @@ int main(int argc,char **argv)
     else if(!strcmp(mode,"publication")) publication(value);
     else if(!strcmp(mode,"automatic-no-wait")) automatic_no_wait();
     else if(!strcmp(mode,"tray-remount")) tray_remount(value);
+    else if(!strcmp(mode,"card-directory")) card_removal_directory();
     else if(!strcmp(mode,"reset-lock")) reidentify_under_lock(value);
     else if(!strcmp(mode,"stop")) {
         u8 snapshot[sizeof test_shared];memcpy(snapshot,test_shared,sizeof snapshot);

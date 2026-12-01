@@ -350,3 +350,25 @@ adjacent parser, disc/save and header methods pass. The GNU App
 adds 16 load bytes (65,504 used, 32 free). Static DTCM is unchanged.
 The public results establish source and host behavior. Physical
 Daytona USA recovery remains unverified.
+
+## Check directory revocation on automatic card removal
+
+Audit finding 75 identified a gap in the public disc/save regression: its
+automatic-removal fixture substituted a tray publisher that set OPEN and DCHG
+but did not revoke the outgoing directory. The selected production publisher
+already invalidates the page and clears root/current extents before publishing
+OPEN. The fixture now extracts that publisher and the actual Get File
+Information admission handler. A valid single-file and all-files query succeeds
+before removal; both are rejected during OPEN, and the old file ID remains
+rejected after remount until a new directory page is read. The old test stub
+failed this new case at the expected directory-revocation assertion. All 16
+disc/save methods pass under sanitizer and optimized host builds. This adds no
+firmware behavior change.
+
+The automatic-removal correction and its coupled seven-case source evidence
+were originally recorded by paps-g as SSR-089 (`4991a2b8`), following the
+disc-replacement fix `340f77b8`. [Sega ST-162-062094 §8.2.8, functions 8.1–8.5,
+printed pp. 99–100](https://antime.kapsi.fi/sega/files/ST-162-062094.pdf#page=87)
+defines directory selection and retained file information. The host fixture
+models IRQ and file-transfer admission; it does not qualify physical card
+removal timing, directory decoding or FIFO payloads.

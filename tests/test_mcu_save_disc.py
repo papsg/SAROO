@@ -58,6 +58,9 @@ class DiscSaveSessionTests(MCUSaveTest):
             with self.subTest(next_disc=next_disc):
                 self.invoke('tray-remount', next_disc)
 
+    def test_card_removal_revokes_file_information_until_directory_reloaded(self):
+        self.invoke('card-directory')
+
     def test_sd_reset_propagates_identification_results(self):
         for result in (0,-1,1,2,19):
             with self.subTest(result=result): self.invoke('reset',result)

@@ -139,6 +139,16 @@ class MCUSaveTest(unittest.TestCase):
             coupled = (ROOT / 'tests/mcu_save_api.c').read_bytes()
             (cls.target / 'coupled-harness.inc').write_bytes(coupled[:coupled.index(b'int main(')])
             disc = (source / 'cdimg.c').read_bytes(); inputs['Saturn/cdimg.c'] = disc
+            cdc = (source / 'saturn_cdc.c').read_bytes()
+            begin = cdc.index(b'static int file_info_index(u32 fid)')
+            index = cdc[begin:cdc.index(b'\n}', begin)+2]
+            begin = cdc.index(b'int get_file_info(void)')
+            query = cdc[begin:cdc.index(b'\n}', begin)+2]
+            (cls.target / 'file-info.inc').write_bytes(index + b'\n' + query + b'\n')
+            begin = cdc.index(b'static __attribute__((noinline)) void clear_drive_position(void)')
+            publisher = cdc.index(b'void publish_open_tray(void)', begin)
+            end = cdc.index(b'\n}', publisher) + 2
+            (cls.target / 'tray-publish.inc').write_bytes(cdc[begin:end] + b'\n')
             begin = disc.index(b'int parse_iso(')
             close = disc.index(b'static int close_tracks(int count)\n{') if b'static int close_tracks(int count)\n{' in disc else disc.index(b'int unload_disc(')
             parts = [disc[disc.index(b'int get_gameid('):disc.index(b'int load_pcm(')],
