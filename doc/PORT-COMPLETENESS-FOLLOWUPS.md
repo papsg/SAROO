@@ -1,0 +1,74 @@
+# Private-to-public port completeness: five follow-ups
+
+These entries close five selected gaps from the private development history.
+The purpose of this ledger is to show what was ported into public `main`,
+including test-only changes. It does not rank findings by whether a current
+hardware failure has been observed. Original SAROO work remains credited to
+its contributors; the private changes below were made by paps-g. The commit
+IDs in the private column identify development provenance, not public GitHub
+commits.
+
+| Audit lead | Private source | Public commit | Ported behavior |
+| --- | --- | --- | --- |
+| 20 | `b4ba2dbf3` | [`9391405`](https://github.com/papsg/SAROO/commit/9391405fe161f2e50a9f96e99c09f13f66a3fc5a) | The CD file-end test accepts EFLS without requiring PEND. |
+| 63 | `e7ed50b6` | [`f863631`](https://github.com/papsg/SAROO/commit/f8636319197f072b6e4dc00643422c27800a60d1) | MCU `%s` formatting scans only bytes that can affect output or right alignment. |
+| 65 | `33b51a8c` | [`ed9dd8e`](https://github.com/papsg/SAROO/commit/ed9dd8e3661f40435d6305bec9698b5d266fa8ee) | CD-player handoff resets nine UBC registers through the existing volatile register definitions. |
+| 66 | `33b51a8c` | [`64f386a`](https://github.com/papsg/SAROO/commit/64f386a1d6c86fa40f5a465bae71c4ec18875fde) | The same handoff zeros the divider control through a volatile 32-bit register definition. |
+| 67 | `807567a7` / SSR-095 | [`be522ba`](https://github.com/papsg/SAROO/commit/be522ba87333cd1f758db79688baae08fe1cbe54) | A failed menu-startup close preserves the pending disc request for retry. Successful startup still retires it. |
+
+## Lead 20: CD file-end assertion
+
+The corrected assertion follows the [Sega CD Communication Interface,
+§6.2.2(5)](https://docs.exodusemulator.com/Archives/SSDDV25/segahtml/prgg/sysg/cdif/hon/p06_10.htm)
+and [§8.2.8, CDC_ReadFile](https://docs.exodusemulator.com/Archives/SSDDV25/segahtml/prgg/sysg/cdif/hon/p08_18.htm):
+EFLS marks file completion. PEND remains observed by the fixture but is not
+required for that event. All 13 XA test methods pass. The no-PEND valid
+control passes; the no-EFLS control fails as expected. This port changes a
+test, not firmware behavior.
+
+## Lead 63: bounded MCU string scan
+
+The `%s` formatter now limits its length search to the remaining output
+capacity, or the requested field width when right alignment needs more
+information. Seven App and BootLoader host methods pass under ASan/UBSan.
+Against the prior source, a bounded nonterminated prefix triggers ASan while
+valid alignment remains correct. The offline GNU MCU App build links and
+passes resource checks: 60,260 image-load bytes and 5,276 ITCM bytes free.
+This is a selected source optimization, with no Sega hardware rule involved.
+
+## Leads 65–66: CD-player SH-2 register writes
+
+The nine UBC stores and the divider-control store use the repository's
+existing volatile register macros. Addresses, access widths and order follow
+the [Hitachi SH7604 Hardware Manual, Table 6.1 and §10.1.3 Table
+10.1](https://antime.kapsi.fi/sega/files/sh7604.pdf). Twelve focused
+clock/reset host methods pass. The isolated SH-2 menu build links and its
+disassembly retains all nine UBC stores and the 32-bit divider store. Its
+488,770-byte image is byte-identical before and after the divider macro
+change. The standard builder could not retrieve its pinned Yaul image, so
+this isolated build used a cached image with the same recorded image ID.
+Neither host checks nor this build qualify the handoff on a Saturn.
+
+## Lead 67: menu startup disc ownership
+
+The private SSR-095 fix clears a previous game's pending swap after a
+successful startup handoff, before catalog services. Public `unload_disc`
+already clears the pending index, including for explicit stop. Public startup
+now saves the pending index after a successful pause and restores it only if
+`unload_disc` reports a close error. The ordinary unloader and tray paths
+retain their existing behavior. This is the project's session-ownership
+contract, not a Sega register requirement.
+
+The actual menu command body passes 13 host methods under ASan/UBSan; its
+optional Icarus Verilog method was skipped because Icarus is unavailable.
+The new case covers untagged/tagged pause failure, close failure, successful
+retry and explicit stop. The pre-change source fails specifically at pending
+request preservation after close failure. Seventeen CD-directory methods and
+16 coupled disc/save methods pass, including the real generic unloader and
+tray behavior. The offline GNU MCU App build links and passes resource checks:
+60,276 image-load bytes and 5,260 ITCM bytes free. The command fixture models
+the generic unloader; the directory fixture exercises its actual body. Card
+timing, concurrent worker interleavings and Saturn behavior remain untested.
+
+These ports were made without USB or new CDON work, runtime diagnostics,
+device operations, or changes to the private repository.
