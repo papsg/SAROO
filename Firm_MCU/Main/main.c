@@ -139,7 +139,9 @@ uint32_t osRtxMemoryFree (void *mem, void *block);
 
 void *malloc(size_t size)
 {
+	int key = disable_irq();
 	void *p = osRtxMemoryAlloc(osRtxInfo.mem.common, size, 0);
+	restore_irq(key);
 	//printk("malloc: %08x  %d\n", p, size);
 	return p;
 }
@@ -148,7 +150,9 @@ void *malloc(size_t size)
 void free(void *p)
 {
 	//printk("free: %08x\n", p);
+	int key = disable_irq();
 	osRtxMemoryFree(osRtxInfo.mem.common, p);
+	restore_irq(key);
 }
 
 

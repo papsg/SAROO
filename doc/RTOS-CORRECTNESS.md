@@ -1,5 +1,26 @@
 # Selected RTX 5.5.1 API corrections
 
+## Guard the shared MCU variable allocator
+
+Adapted from paps-g's selected `saroo-gnu-usb.patch` (audit entry 60).
+The generic `malloc` and `free` wrappers now save PRIMASK, mask interrupts
+while calling `osRtxMemoryAlloc` or `osRtxMemoryFree`, and restore the caller's
+previous mask. The selected RTX variable allocator updates a linked list and
+used-byte count without its own exclusion. The low-priority serial directory
+scan and command-side disc listing can both use this pool. The guard covers
+only the allocator call; it does not change pool size or allocation policy.
+
+[Cortex-M7 Generic User Guide ARM DUI0646C, §2.1.3, printed p. 2-8](https://developer.arm.com/documentation/dui0646/c)
+defines PRIMASK's interrupt effect. The selected [RTX variable allocator
+source](../Firm_MCU/RTE/CMSIS/RTX/rtx_memory.c) shows the list and count
+updates. `python3 tests/test_mcu_allocator_irq.py` executes the selected
+wrappers with a provider that detects unmasked entry and checks restoration
+from both incoming mask states. The unguarded parent fails that control; the
+guarded code passes under sanitizers and at O2. A GNU Cortex-M7 App link and
+conditional BOOT object also pass. This does not measure physical task overlap
+or qualify the installed firmware. The Arm RTX source and its existing notices
+are retained; no upstream tpunix issue or PR was identified for this finding.
+
 ## SSR-007: report refused waits
 
 `osDelay(0)` now returns `osErrorParameter`. Relative and absolute waits
