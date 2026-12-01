@@ -1,6 +1,6 @@
-# Private-to-public port completeness: five follow-ups
+# Private-to-public port completeness: six follow-ups
 
-These entries close five selected gaps from the private development history.
+These entries close six selected gaps from the private development history.
 The purpose of this ledger is to show what was ported into public `main`,
 including test-only changes. It does not rank findings by whether a current
 hardware failure has been observed. Original SAROO work remains credited to
@@ -10,11 +10,29 @@ commits.
 
 | Audit lead | Private source | Public commit | Ported behavior |
 | --- | --- | --- | --- |
+| 18 | `0b8d2172` | This commit | Compile-time admission for the retained file-range marker. |
 | 20 | `b4ba2dbf3` | [`9391405`](https://github.com/papsg/SAROO/commit/9391405fe161f2e50a9f96e99c09f13f66a3fc5a) | The CD file-end test accepts EFLS without requiring PEND. |
 | 63 | `e7ed50b6` | [`f863631`](https://github.com/papsg/SAROO/commit/f8636319197f072b6e4dc00643422c27800a60d1) | MCU `%s` formatting scans only bytes that can affect output or right alignment. |
 | 65 | `33b51a8c` | [`ed9dd8e`](https://github.com/papsg/SAROO/commit/ed9dd8e3661f40435d6305bec9698b5d266fa8ee) | CD-player handoff resets nine UBC registers through the existing volatile register definitions. |
 | 66 | `33b51a8c` | [`64f386a`](https://github.com/papsg/SAROO/commit/64f386a1d6c86fa40f5a465bae71c4ec18875fde) | The same handoff zeros the divider control through a volatile 32-bit register definition. |
 | 67 | `807567a7` / SSR-095 | [`be522ba`](https://github.com/papsg/SAROO/commit/be522ba87333cd1f758db79688baae08fe1cbe54), [`32986bf`](https://github.com/papsg/SAROO/commit/32986bf5b57812c65e938089314f89a4f0dfba79) | Failed-close retry and the combined startup/disc/save regression are ported. |
+
+## Lead 18: retained file-range marker
+
+The file-range fix from paps-g's private `0b8d2172` was already present in
+public firmware, but its compile-time guard was omitted. The guard requires
+`PLAY_RANGE_FILE` to fit in the `u8` endpoint-state field and avoid its low four
+bits, which encode the two retained endpoint types. This preserves the
+representation used to implement the disc-default range after file access;
+see the [Sega CD Communication Interface, §6.2.3(3)](https://docs.exodusemulator.com/Archives/SSDDV25/segahtml/prgg/sysg/cdif/hon/p06_10.htm).
+The selected marker remains `0x10`; this port changes no firmware behavior.
+
+The source-connected CD drive fixture passes 58 methods (one optional Icarus
+method skipped), and the play-continuity fixture passes 19 methods under
+ASan/UBSan. Compiling the extracted definition and assertion accepts `0x10`
+and rejects both an overlapping `0x04` and an out-of-byte `0x100`. The GNU
+MCU App links at 60,276 load bytes with 5,260 ITCM bytes free, unchanged from
+the preceding public build. These are host/build checks, not Saturn tests.
 
 ## Lead 20: CD file-end assertion
 

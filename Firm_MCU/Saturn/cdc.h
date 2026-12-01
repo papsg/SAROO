@@ -110,6 +110,8 @@
 
 /* File work owns the numeric bounds. The retained PLAY range is disc-default. */
 #define PLAY_RANGE_FILE 0x10
+_Static_assert(PLAY_RANGE_FILE > 0 && PLAY_RANGE_FILE <= 255 && !(PLAY_RANGE_FILE & 15),
+               "File marker must fit beside the two retained endpoint types");
 
 
 #define SSCMD_PRINTF   0x0001
