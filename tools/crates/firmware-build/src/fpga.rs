@@ -27,6 +27,17 @@ const REQUIRED: &[&str] = &[
 ];
 const QSF_ADDITIONS: &str = "\nset_global_assignment -name NUM_PARALLEL_PROCESSORS 2\nset_global_assignment -name SDC_FILE qualification-clock.sdc\nset_global_assignment -name FITTER_EFFORT \"STANDARD FIT\"\n";
 const SDC: &str = "derive_clock_uncertainty\n";
+const FATAL_LOG_MARKERS: &[&str] = &[
+    "A fatal error has been detected by the Java Runtime Environment",
+    "Internal Error:",
+    "Segmentation fault",
+    "qemu: uncaught target signal",
+    "Critical Warning (332148): Timing requirements not met",
+];
+
+fn fatal_log_marker(text: &str) -> bool {
+    FATAL_LOG_MARKERS.iter().any(|marker| text.contains(marker))
+}
 
 fn run(cmd: &mut Command, log: &Path, seconds: u64) -> Result<bool> {
     let file = fs::File::create(log)?;
@@ -146,6 +157,13 @@ fn timing(text: &str) -> Result<Vec<Value>> {
         return fail("Missing constrained-path timing results");
     }
     Ok(rows)
+}
+
+fn constrained_timing_met(rows: &[Value]) -> bool {
+    rows.iter().all(|row| {
+        let slack = row["slack_ns"].as_f64().unwrap();
+        slack >= 0.0 && !slack.is_sign_negative()
+    })
 }
 
 pub fn build(repo: &Path, output: &Path, quartus: &Path) -> Result<()> {
@@ -411,24 +429,14 @@ pub fn build(repo: &Path, output: &Path, quartus: &Path) -> Result<()> {
         "quartus_cpf",
     ] {
         let log = fs::read_to_string(out.join(format!("{tool}.log")))?;
-        if [
-            "A fatal error has been detected by the Java Runtime Environment",
-            "Internal Error:",
-            "Segmentation fault",
-            "qemu: uncaught target signal",
-        ]
-        .iter()
-        .any(|marker| log.contains(marker))
-        {
+        if fatal_log_marker(&log) {
             return fail("Compiler/helper fatal marker despite successful stage exit");
         }
     }
     let slacks = timing(&fs::read_to_string(
         staged.join("output_files/SSMaster.sta.summary"),
     )?)?;
-    let met = slacks
-        .iter()
-        .all(|row| row["slack_ns"].as_f64().unwrap() >= 0.0);
+    let met = constrained_timing_met(&slacks);
     let mut after = Compiler::default();
     compiler_tree(&quartus, &quartus, 0, &mut after)?;
     if after != compiler {
@@ -464,6 +472,19 @@ mod tests {
         for bad in ["", "Slack : 1\n", "Type : Setup\nSlack : NaN\n"] {
             assert!(timing(bad).is_err());
         }
+    }
+    #[test]
+    fn rounded_negative_zero_and_quartus_timing_warning_refuse_qualification() {
+        let positive = timing("Type : Setup\nSlack : 0.125\nType : Hold\nSlack : 0.000\n").unwrap();
+        assert!(constrained_timing_met(&positive));
+        for value in ["-0.125", "-0.000"] {
+            let rows = timing(&format!("Type : Setup\nSlack : {value}\n")).unwrap();
+            assert!(!constrained_timing_met(&rows));
+        }
+        assert!(!fatal_log_marker("Info: Quartus completed"));
+        assert!(fatal_log_marker(
+            "Critical Warning (332148): Timing requirements not met"
+        ));
     }
     #[test]
     fn compiler_manifest_detects_changes_and_rejects_escaping_symlinks() {

@@ -337,8 +337,12 @@ Both compared builds use the same verification-only additions to the copied QSF:
 two parallel processors, Standard Fit and an additional `derive_clock_uncertainty`
 SDC. Original project bytes in the checkout are unchanged. Required nonempty SOF,
 RBF, JIC, fit/STA reports and finite timing rows are checked. Java/helper fatal
-markers are rejected even after a zero exit status. Negative constrained slack
-is reported separately from complete artifacts and returns failure. Unconstrained
+markers and Quartus Critical Warning 332148 (timing requirements not met)
+are rejected even after a zero exit status. Negative constrained slack,
+including rounded `-0.000`, is reported separately from complete artifacts
+and returns failure. This adapts paps-g's private warning check (`a6f64247`,
+audit entry 42) to the public builder; the rounded-zero guard is public-specific.
+Unconstrained
 external Saturn/MCU/SDRAM interfaces remain unqualified even when reported slack
 passes. No hardware, clock-domain, signal-integrity or game acceptance follows.
 Host-tool checks remain part of `make -C tests check-host-tools`.
