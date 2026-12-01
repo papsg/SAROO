@@ -853,9 +853,11 @@ register value after the service. [GCC's extended-assembly contract](https://gcc
 defines the `memory` clobber and input/output operands. The pinned
 [RTX exception handler](https://github.com/ARM-software/CMSIS_5/blob/b5f0603d6a584d1724d952fd8b0737458b90d62b/CMSIS/RTOS2/RTX/Source/GCC/irq_cm4f.S#L47-L70)
 shows the R0/R1 stores. This is a compiler contract defect in the selected
-RTX provider; no specific Saturn symptom is established. The public FAT
-configuration has `FF_FS_REENTRANT=0`, so the historical FatFs mutex example
-from the private image is not a public application witness.
+RTX provider; no specific Saturn symptom is established. At this checkpoint,
+the public FAT configuration had `FF_FS_REENTRANT=0`, so the historical FatFs
+mutex example from the private image was not a public application witness.
+The later [App FatFs reentrancy port](FATFS-SD-SAFETY.md#keep-simultaneous-app-directory-lookups-separate)
+changes that selected configuration.
 
 The public adaptation changes only the owned
 [`rtx_core_cm.h`](../Firm_MCU/RTE/CMSIS/RTX/rtx_core_cm.h) GCC wrapper macros.

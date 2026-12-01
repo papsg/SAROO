@@ -12,10 +12,10 @@ their separate buffers because they can need both representations.
 The selected [FatFs configuration comments](../Firm_MCU/FatFS/ffconf.h)
 define mode 2 as stack-backed long-name storage and state the two workspace
 sizes. The [provider's macros and `f_readdir` body](../Firm_MCU/FatFS/ff.c)
-define the exact capacities and use sites. The standard App uses
-`FF_USE_LFN=1` and `SAROO_FAT32_ONLY=1`; this branch is therefore absent
-from its compiled body. The optional mode is retained for a future
-stack-LFN/exFAT profile, without enabling that profile today.
+define the exact capacities and use sites. At the time of this optional
+trial, the standard App used `FF_USE_LFN=1`. It now uses `FF_USE_LFN=2`,
+but remains FAT32-only; the `FF_FS_EXFAT` branch is still absent from its
+compiled body. The optional mode remains for a future exFAT profile.
 
 ## Reproduction and result
 

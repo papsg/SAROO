@@ -113,7 +113,12 @@
 */
 
 
-#define FF_USE_LFN		1
+#ifdef BOOT
+#define SAROO_LFN_WORKSPACE	1
+#else
+#define SAROO_LFN_WORKSPACE	2
+#endif
+#define FF_USE_LFN		SAROO_LFN_WORKSPACE
 #define FF_MAX_LFN		255
 /* The FF_USE_LFN switches the support for LFN (long file name).
 /
@@ -285,7 +290,12 @@
 /      lock control is independent of re-entrancy. */
 
 
-#define FF_FS_REENTRANT	0
+#ifdef BOOT
+#define SAROO_FATFS_MUTEX	0
+#else
+#define SAROO_FATFS_MUTEX	1
+#endif
+#define FF_FS_REENTRANT	SAROO_FATFS_MUTEX
 #define FF_FS_TIMEOUT	1000
 /* The option FF_FS_REENTRANT switches the re-entrancy (thread safe) of the FatFs
 /  module itself. Note that regardless of this option, file access to different

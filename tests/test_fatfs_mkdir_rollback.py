@@ -200,9 +200,7 @@ class FatFsMkdirRollbackTests(unittest.TestCase):
 
 class GenericFatFsMkdirRollbackTests(FatFsMkdirRollbackTests):
     generic_formats = True
-    # The pinned SDK requires a per-call LFN workspace with its volume mutex.
-    config_replacements = ((b'#define FF_FS_REENTRANT\t0', b'#define FF_FS_REENTRANT\t1'),
-                           (b'#define FF_USE_LFN\t\t1', b'#define FF_USE_LFN\t\t2'))
+    # The selected App now supplies the per-call LFN workspace and volume mutex.
 
     def formats(self):
         return ('fat12', 'fat16', 'fat32')

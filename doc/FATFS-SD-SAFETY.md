@@ -398,6 +398,32 @@ source selects the second partition. Blank-first, valid FAT32, other-format
 and generic-format controls pass. The GNU App link passes with 166 vectors.
 This is a host-media check, not physical SD-card qualification.
 
+### Keep simultaneous App directory lookups separate
+
+Adapted from paps-g's selected FatFs configuration and release mutex provider
+(`7afd1bea`; audit entry 61). The App now uses stack-backed long-name work
+buffers (`FF_USE_LFN=2`) and FatFs's per-volume reentrancy setting. A small
+CMSIS-RTOS2 provider creates one priority-inheriting mutex for volume 0.
+The BootLoader retains its previous static-buffer, non-reentrant profile and
+does not link this provider. Existing higher-level `fs_lock` transactions
+remain in place.
+
+[FatFs configuration](../Firm_MCU/FatFS/ffconf.h) defines the long-name
+workspace, mutex hooks and timeout; [FatFs's application note](https://elm-chan.org/fsw/ff/doc/appnote.html#reentrant)
+limits this protection to file/directory operations. `f_mount` remains a
+startup-only operation. [Arm CMSIS-RTOS2 Mutex Management](https://arm-software.github.io/CMSIS_5/RTOS2/html/group__CMSIS__RTOS__MutexMgmt.html)
+defines the priority-inheritance attribute used by the provider.
+
+`python3 tests/test_fatfs_reentrancy.py` forces a second long-name lookup
+between name preparation and directory search in actual FatFs on generated
+FAT32 media. With the old static configuration, the first call reports the
+second file's name; the selected configuration returns each caller's own
+name. Sanitizer and O2 controls pass. The GNU App links with all 166 vectors:
+60,180 loaded bytes with LTO and 64,460 without it, leaving 5,356 and 1,076
+ITCM bytes. The BootLoader profile is checked by preprocessing and project
+selection, not a complete MDK BootLoader link. No physical concurrent-card,
+task-stack peak, Saturn or game qualification is claimed.
+
 The App now builds FatFs for FAT32 only. It recognizes partitioned and
 unpartitioned FAT32 from the boot sector and cluster geometry, including cards
 without the optional filesystem type string. It refuses FAT12, FAT16 and exFAT

@@ -389,6 +389,11 @@
               <FilePath>.\Main\main.c</FilePath>
             </File>
             <File>
+              <FileName>fatfs_sync.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>.\Main\fatfs_sync.c</FilePath>
+            </File>
+            <File>
               <FileName>printk.c</FileName>
               <FileType>1</FileType>
               <FilePath>.\Main\printk.c</FilePath>

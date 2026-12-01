@@ -40,6 +40,7 @@ class FatFsGetcwdTests(unittest.TestCase):
             folder = cls.target / name; folder.mkdir()
             config = source['ffconf.h'].decode()
             settings = dict(FF_USE_MKFS=1, FF_FS_RPATH=2, FF_USE_LFN=lfn,
+                            FF_FS_REENTRANT=int(lfn == 2),
                             FF_LFN_UNICODE=encoding, FF_VOLUMES=1 if prefix == 'single' else 2,
                             FF_STR_VOLUME_ID={'single': 0, 'numeric': 0, 'dos': 1, 'unix': 2}[prefix])
             for key, value in settings.items():

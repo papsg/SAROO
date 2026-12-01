@@ -105,7 +105,7 @@ fn app_sources(project: &str) -> Result<Vec<PathBuf>> {
         }
         paths.push(path);
     }
-    if paths.is_empty() || paths.len() > 33 {
+    if paths.is_empty() || paths.len() > 34 {
         return fail("Unexpected App source count");
     }
     Ok(paths)

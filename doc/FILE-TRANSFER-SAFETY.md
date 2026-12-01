@@ -37,10 +37,12 @@ counts and report the error. Negative write offsets and create/overwrite/extend/
 zero-byte behavior retain the existing contract. Whole-file bounds follow in
 the separate MCU-FILE-002 checkpoint.
 
-Public [`ffconf.h`](https://github.com/papsg/SAROO/blob/2664d51/Firm_MCU/FatFS/ffconf.h#L227)
-selects `FF_FS_TINY=1`, `FF_FS_LOCK=0` and `FF_FS_REENTRANT=0`. The private volume-
-mutex timeout reproduction is inapplicable to this standard configuration and
-is not reused as evidence. Tests compile all public FatFs settings unchanged.
+At this checkpoint, public [`ffconf.h`](https://github.com/papsg/SAROO/blob/2664d51/Firm_MCU/FatFS/ffconf.h#L227)
+selected `FF_FS_TINY=1`, `FF_FS_LOCK=0` and `FF_FS_REENTRANT=0`. The private
+volume-mutex timeout reproduction was inapplicable to that configuration and
+was not reused as evidence. Tests compile the checkpoint's FatFs settings
+unchanged. The later App reentrancy port is recorded in
+[FATFS-SD-SAFETY.md](FATFS-SD-SAFETY.md#keep-simultaneous-app-directory-lookups-separate).
 A real FAT-chain seek read error, real disk-write failure during close and the
 real allocation-exhaustion branch reproduce reachable failures instead. A forced
 free-cluster cache value exercises exhaustion without filling a physical card.
