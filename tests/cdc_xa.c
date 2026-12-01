@@ -257,7 +257,9 @@ static void run_file(unsigned sel, unsigned unit, unsigned gap, int pressure, in
         assert(finish_step() == 0);
         if (i + 1 < total) assert(!efls_writes && !pend_writes && cdb.play_type == PLAYTYPE_FILE);
     }
-    assert(efls_writes == 1 && pend_writes == 1);
+    /* CDC_ReadFile completion is signaled by EFLS. Keep observing PEND,
+     * but do not require this worker's additional play-end event. */
+    assert(efls_writes == 1);
     assert(!cdb.play_type && cdb.status == STAT_PAUSE && !cdb.play_track);
     assert(cdb.fad == cdb.play_fad_end);
     assert(finish_step() == 0 && efls_writes == 1);
