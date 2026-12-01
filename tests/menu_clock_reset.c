@@ -15,8 +15,8 @@ static unsigned copies;
 static int rom_path, player_path;
 static unsigned suspended, resumed, clock_copied, work_ram_replaced, reject_reply;
 static unsigned cache_writes;
-static int check_cache, check_dma, check_ubc;
-static unsigned dma_step, ubc_step;
+static int check_cache, check_dma, check_ubc, check_divider;
+static unsigned dma_step, ubc_step, divider_writes;
 static unsigned abus_reads, asr_writes;
 static int check_abus;
 #define EXLTEN 0x0200
@@ -134,6 +134,7 @@ static void player_prepare(int type)
     if (check_cache) assert(cache_writes == 3);
     if (check_dma) assert(dma_step == 14);
     if (check_ubc) assert(ubc_step == 9);
+    if (check_divider) assert(divider_writes == 1);
     calls = 1;
 }
 
@@ -182,6 +183,10 @@ static void player_read(u32 address, unsigned width)
 static void player_write(u32 address, unsigned width, u32 value)
 {
     assert(suspended && (address >= 0xffff0000u || address == 0x06000348u));
+    if (check_divider && address == 0xffffff08u) {
+        assert(width == 32 && value == 0 && dma_step == 14);
+        divider_writes++;
+    }
     if (check_ubc && address >= 0xffffff40u && address <= 0xffffff78u) {
         static const struct { u32 address; unsigned width; } sequence[] = {
             {0xffffff40u, 32}, {0xffffff44u, 32}, {0xffffff48u, 16},
@@ -230,6 +235,7 @@ static void reset(int path)
     sf = command = reply = 0;
     cache_writes = check_cache = dma_step = check_dma = 0;
     ubc_step = check_ubc = 0;
+    divider_writes = check_divider = 0;
     abus_reads = asr_writes = check_abus = 0;
     asr = aref = 0;
     line = 32;
@@ -306,6 +312,13 @@ int main(int argc, char **argv)
         check_ubc = 1;
         my_cdplayer();
         assert(ubc_step == 9 && work_ram_replaced == 1);
+        return 0;
+    }
+    if (!strcmp(test, "divider")) {
+        reset(2);
+        check_dma = check_divider = 1;
+        my_cdplayer();
+        assert(divider_writes == 1 && dma_step == 16 && work_ram_replaced == 1);
         return 0;
     }
     if (!strcmp(test, "cache")) {

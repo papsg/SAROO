@@ -291,7 +291,7 @@ void my_cdplayer(void)
 	DAR1 = 0;
 	TCR1 = 1;
 
-	*(u32*)(0xffffff08) = 0x00;
+	REG32(0xffffff08u) = 0;
 
 	go = (void*)*(u32*)(0x060002dc);
 	go(3);
