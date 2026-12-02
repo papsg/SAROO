@@ -220,6 +220,7 @@ int main(int argc, char **argv)
     if (seek) count = 0;
     unsigned accepted = count;
     FSIZE_t expected_size = f_size(&file);
+    FSIZE_t accepted_end = seek ? f_tell(&file) : expected_size;
     assert(result == FR_OK || result == FR_DISK_ERR);
     assert(expected_size >= old_size && expected_size <= old_size + requested);
     if (!seek) assert(expected_size == old_size + accepted);
@@ -292,9 +293,17 @@ int main(int argc, char **argv)
     DWORD free_report;
     assert(!f_getfree("0:", &free_report, &mounted));
     printf("RESULT fs=%s layout=%s op=%s result=%d accepted=%u added=%u removed=%u "
-           "orphaned=%u chain=%u free=%u/%u close_reads=%u close_writes=%u close_syncs=%u\n",
+           "orphaned=%u chain=%u free=%u/%u close_reads=%u close_writes=%u close_syncs=%u accepted_end=%llu\n",
            format, layout, argv[4], result, accepted, added, removed, orphaned, chain,
-           free_report, free_raw, close_counts[0], close_counts[1], close_counts[2]);
+           free_report, free_raw, close_counts[0], close_counts[1], close_counts[2],
+           (unsigned long long)accepted_end);
+    /* A fresh free-count audit cannot show that a successful seek prefix
+     * was left beyond the file size published at close. */
+    if (expected_size < accepted_end) {
+        fprintf(stderr, "unpublished accepted seek extent: size=%llu end=%llu\n",
+                (unsigned long long)expected_size, (unsigned long long)accepted_end);
+        abort();
+    }
     assert(!removed && !orphaned && free_report == free_raw && free_before_remount == free_raw);
 
     release_allocation(&before);
