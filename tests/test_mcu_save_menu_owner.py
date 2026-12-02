@@ -76,6 +76,13 @@ class MenuSaveOwnerTests(MCUSaveTest):
     def test_resolved_archive_identity_survives_directory_boundaries(self):
         self.cases('named-crossing', (0, 1))
 
+    def test_resolved_archive_identity_at_all_first_sector_positions(self):
+        # Adapted from paps-g 6b728c6d: 16 first-sector positions and
+        # selected following-cluster positions, for both archive owners.
+        for position in (*range(16), 42, 43, 85):
+            with self.subTest(position=position):
+                self.cases(f'named-position-{position}', (0, 1))
+
     def test_primary_write_reservation_tracks_the_open_file_lifetime(self):
         self.cases('named-lifetime', (0, 1))
 

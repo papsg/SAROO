@@ -349,13 +349,19 @@ int main(int argc,char **argv)
         .n_fat=1,.au_size=!strcmp(argv[2],"fat32")?512:4096};
     assert(!f_mkfs("0:",&options,work,sizeof work));
     FATFS fs; assert(!f_mount(&fs,"0:",1));
-    if(!strcmp(argv[3],"named-crossing"))
+    if(!strncmp(argv[3], "named-position-", 15)) {
+        char *end;
+        unsigned long position = strtoul(argv[3] + 15, &end, 10);
+        assert(*end == 0 && position <= 85);
+        directory_prefix_entries = (unsigned)position;
+    } else if(!strcmp(argv[3],"named-crossing"))
         directory_prefix_entries = !strcmp(argv[2],"fat32") ? 14 : 42;
     fixture_trailer=1; initialize(); require_lock=1;
     protocol_shared=malloc(0x1000000); assert(protocol_shared);
     test_save_sysinfo[6]=ARCHIVE_IO_VERSION; latch();
     u8 *buffer=protocol_shared+0xc7100;
-    if(!strcmp(argv[3],"named-write") || !strcmp(argv[3],"named-crossing"))
+    if(!strcmp(argv[3],"named-write") || !strcmp(argv[3],"named-crossing") ||
+       !strncmp(argv[3],"named-position-",15))
         check_named_archive_write(device,buffer);
     else if(!strcmp(argv[3],"named-lifetime")) check_named_archive_lifetime(device);
     else if(!strcmp(argv[3],"transport")) check_transport(device,buffer);
