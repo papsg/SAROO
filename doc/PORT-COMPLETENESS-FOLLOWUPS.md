@@ -1,6 +1,6 @@
-# Private-to-public port completeness: thirteen follow-ups
+# Private-to-public port completeness: fourteen follow-ups
 
-These entries close thirteen selected gaps from the private development history.
+These entries close fourteen selected gaps from the private development history.
 The purpose of this ledger is to show what was ported into public `main`,
 including test-only changes. It does not rank findings by whether a current
 hardware failure has been observed. Original SAROO work remains credited to
@@ -19,6 +19,7 @@ commits.
 | 52 | `482d27d8` / SATURN-CD-004 | [`bcca664`](https://github.com/papsg/SAROO/commit/bcca664c50cae56706ea9beeffa90569c8b53550) | Couple the actual menu reader and Kaitei preload to selected MCU GETDEL/DataEnd and FIFO words, with a strict-count inverse control. |
 | 53 | `d30feb38` / SSR-026 | [`ed872c4`](https://github.com/papsg/SAROO/commit/ed872c439a0528f47d15f9adeb7dfe93df2bb922) | Extend the public first-file compiler fixture with mapped attribute/interleave/root layouts and malformed-source refusals. |
 | 54 | `99cc7e7e` / SSR-035 | [`4a75b46`](https://github.com/papsg/SAROO/commit/4a75b4674235343c47bd2b3a0abcd82aee46746f) | Compare the selected SD sector wrapper with an independent transfer/copy event oracle across the historical matrix. |
+| 55 | `7b490a72` / SSR-036 | [`44a424f`](https://github.com/papsg/SAROO/commit/44a424f) | Exercise the selected full CD worker and command handoff against fragmented FAT32, including an old-phase inverse control. |
 | 63 | `e7ed50b6` | [`f863631`](https://github.com/papsg/SAROO/commit/f8636319197f072b6e4dc00643422c27800a60d1) | MCU `%s` formatting scans only bytes that can affect output or right alignment. |
 | 65 | `33b51a8c` | [`ed9dd8e`](https://github.com/papsg/SAROO/commit/ed9dd8e3661f40435d6305bec9698b5d266fa8ee) | CD-player handoff resets nine UBC registers through the existing volatile register definitions. |
 | 66 | `33b51a8c` | [`64f386a`](https://github.com/papsg/SAROO/commit/64f386a1d6c86fa40f5a465bae71c4ec18875fde) | The same handoff zeros the divider control through a volatile 32-bit register definition. |
@@ -235,6 +236,34 @@ adjacent selected SD payload/copy test also passes. Run
 The source extraction changes only the MCU address cast for host modeling.
 This verifies wrapper events, not DMA payloads, card programming status,
 physical removal timing or Saturn behavior. Production code is unchanged.
+
+## Lead 55: full-worker startup request handoff
+
+Paps-g's private SSR-036 witness (`7b490a72`) exercises a command that
+supersedes an earlier timed-out request while the CD worker reads a fragmented
+file. The selected public worker already derives its startup phase from the
+acknowledged request, but its checked-in tests did not run this whole-worker
+schedule through actual FatFs. The [Sega CD Communication Interface manual,
+printed pages 33 and 36](https://antime.kapsi.fi/sega/files/ST-162-062094.pdf#page=33)
+describes later-command priority and the PLAY state; [printed page
+38](https://antime.kapsi.fi/sega/files/ST-162-062094.pdf#page=38) describes
+resuming after buffer pressure clears.
+
+The adapted fixture extracts the entire selected worker, command arms,
+reader, filter and block/report dependencies. A 64 MiB synthetic FAT32 image
+has two matching FATs and a validated 1 MiB file scattered over 2,048
+clusters. The runtime opens it read-only, verifies the full file and its
+chain, then checks twenty delivered sectors byte for byte. It tests seven
+command schedules. A copied-source inverse restores the old captured-startup
+phase; the delayed replacement after capture then admits the same data but
+reports SEEK and repeats a 30,000-microsecond modeled startup delay. Its six
+other schedule controls pass. The current worker passes all seven schedules.
+
+Run `python3 -B -m unittest discover -s tests -p test_cdc_startup_request.py -v`.
+Both methods pass under ASan/UBSan and at O2; all nineteen adjacent CD play
+continuity methods pass under ASan/UBSan. The 100 Hz clock and FAT completion
+times are authored host boundaries, not measured card or RTOS latency. This
+port changes tests only and does not qualify Saturn playback.
 
 ## Lead 63: bounded MCU string scan
 
