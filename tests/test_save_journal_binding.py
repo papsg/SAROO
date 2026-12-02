@@ -121,6 +121,18 @@ int command_memcmp(void *, void *, int);
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 self.assertIn("PASS native refusal", result.stdout)
 
+    def test_nested_backup_entries_refuse_at_owned_transport_boundaries(self):
+        for dev in (0, 1):
+            for failure in ("none", "body", "header-reply", "apply", "partial"):
+                with self.subTest(dev=dev, failure=failure):
+                    result = subprocess.run(
+                        [str(self.binary), str(dev), "8192", "overwrite", "nested-" + failure],
+                        capture_output=True, text=True, timeout=90,
+                        env={**os.environ, "UBSAN_OPTIONS": "halt_on_error=1",
+                             "ASAN_OPTIONS": "detect_leaks=0"})
+                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                    self.assertIn("PASS", result.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

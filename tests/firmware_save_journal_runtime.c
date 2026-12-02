@@ -44,6 +44,45 @@ _Alignas(8) u8 test_work[0x100 + SJ_WRITE_BYTES];
 static u8 journal_disk[SJ_MAX_BYTES];
 static unsigned journal_size, journal_exists, journal_writes, primary_writes;
 static int fail_body, fail_header_reply, fail_apply, fail_partial;
+#ifdef SAROO_SAVE_GENERATION
+static int nested_probe_enabled;
+static unsigned nested_probes;
+
+/* Adapted from paps-g e4fe5cff: every public backup entry must refuse a
+ * nested request before it can touch caller output or the owned transports. */
+static void probe_nested_backup(void)
+{
+    if (!nested_probe_enabled) return;
+    assert(model_lease && !model_fault);
+    BUPDIR dir = directory("NESTED00001", 1), copy = dir;
+    BUPSTAT stat; memset(&stat, 0xa5, sizeof stat);
+    u8 bytes[64]; memset(bytes, 0x5a, sizeof bytes);
+    unsigned before_journal = journal_writes, before_primary = primary_writes;
+    int before_state = journal_state;
+    int before_arg = test_arg;
+    for (int dev = 0; dev < 2; dev++) {
+        assert(bup_sel_part(dev, 0) == BUP_BROKEN);
+        assert(bup_format(dev) == BUP_BROKEN);
+        assert(bup_stat(dev, 0, &stat) == BUP_BROKEN);
+        assert(bup_write(dev, &dir, bytes, 0) == BUP_BROKEN);
+        assert(bup_read(dev, dir.file_name, bytes) == BUP_BROKEN);
+        assert(bup_delete(dev, dir.file_name) == BUP_BROKEN);
+        assert(bup_dir(dev, dir.file_name, 1, &dir) == 0);
+        assert(bup_verify(dev, dir.file_name, bytes) == BUP_BROKEN);
+    }
+    assert(save_command(SSCMD_SSAVE, 0) == BUP_BROKEN);
+    assert(journal_start() == BUP_BROKEN);
+    assert(journal_select((const u8 *)"TESTGAME00000001") == BUP_BROKEN);
+    bup_init(bytes, bytes, bytes);
+    assert(!memcmp(&dir, &copy, sizeof dir));
+    for (unsigned i = 0; i < sizeof stat; i++) assert(((u8 *)&stat)[i] == 0xa5);
+    for (unsigned i = 0; i < sizeof bytes; i++) assert(bytes[i] == 0x5a);
+    assert(test_arg == before_arg && journal_state == before_state);
+    assert(journal_writes == before_journal && primary_writes == before_primary);
+    assert(model_lease);
+    nested_probes++;
+}
+#endif
 
 int read_file_bounded(char *name, int offset, int size, void *data, u32 capacity)
 {
@@ -115,13 +154,13 @@ int archive_command(unsigned device, u32 offset, void *data, int length)
 
 #ifdef SAROO_SAVE_GENERATION
 int read_file_bounded_owned(char *name, int offset, int size, void *data, u32 capacity)
-{ assert(model_lease); return read_file_bounded(name, offset, size, data, capacity); }
+{ assert(model_lease); probe_nested_backup(); return read_file_bounded(name, offset, size, data, capacity); }
 int write_file_owned(char *name, int offset, int size, void *data)
-{ assert(model_lease); return write_file(name, offset, size, data); }
+{ assert(model_lease); probe_nested_backup(); return write_file(name, offset, size, data); }
 int archive_find_slot_owned(const u8 *key, void *workspace, u32 capacity)
-{ assert(model_lease); return archive_find_slot(key, workspace, capacity); }
+{ assert(model_lease); probe_nested_backup(); return archive_find_slot(key, workspace, capacity); }
 int archive_command_owned(unsigned device, u32 offset, void *data, int length)
-{ assert(model_lease); return archive_command(device, offset, data, length); }
+{ assert(model_lease); probe_nested_backup(); return archive_command(device, offset, data, length); }
 #endif
 
 static int operation(int dev, const char *change, BUPDIR *dir, u8 *bytes)
@@ -327,12 +366,22 @@ static void refuse_native_growth(int size)
 int main(int argc, char **argv)
 {
     assert(argc == 5);
+    const char *failure = argv[4];
+#ifdef SAROO_SAVE_GENERATION
+    if (!strncmp(failure, "nested-", 7)) {
+        nested_probe_enabled = 1;
+        failure += 7;
+    }
+#endif
 #ifdef SAROO_NATIVE_INTERNAL_BACKUP
     if (!strcmp(argv[3], "refuse")) {
         refuse_native_growth(atoi(argv[2]));
         return 0;
     }
 #endif
-    exercise(atoi(argv[1]), atoi(argv[2]), argv[3], argv[4]);
+    exercise(atoi(argv[1]), atoi(argv[2]), argv[3], failure);
+#ifdef SAROO_SAVE_GENERATION
+    if (nested_probe_enabled) assert(nested_probes > 0);
+#endif
     return 0;
 }
