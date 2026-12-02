@@ -1,4 +1,6 @@
 """Actual menu CD transfers with an ordered FIFO and scripted command errors."""
+import hashlib
+import json
 import os
 from pathlib import Path
 import shlex
@@ -6,6 +8,7 @@ import subprocess
 import tempfile
 import unittest
 
+import test_cdc_bounds as mcu_bounds
 from test_menu_cdplayer import ROOT, command_functions, function
 
 
@@ -51,6 +54,7 @@ class MenuCDTransferTests(unittest.TestCase):
             command_functions(raw) + function(raw, 'cdc_end_trans') + function(raw, 'cdc_read_file'))
         flags = ['-O2'] if os.environ.get('SAROO_MENU_CD_PROFILE') == 'release' else [
             '-O1', '-fsanitize=address,undefined', '-fno-omit-frame-pointer']
+        cls.flags = flags
         cls.binaries = {}
         for kind, definitions in (('transfers', []), ('commands', ['-DTEST_COMMAND'])):
             binary = cls.target / kind
@@ -64,7 +68,40 @@ class MenuCDTransferTests(unittest.TestCase):
                 raise RuntimeError(result.stderr)
             cls.binaries[kind] = binary
 
+    @classmethod
+    def mcu_binary(cls):
+        if 'mcu' in cls.binaries:
+            return cls.binaries['mcu']
+        # Reuse the existing extractor for actual public MCU GETDEL/DataEnd.
+        mcu_bounds.CDBoundsTests.setUpClass()
+        source = ROOT / 'tests/menu_cd_transfer_mcu.c'
+        binary = cls.target / 'mcu'
+        command = [*shlex.split(os.environ.get('CC', 'cc')), '-std=gnu11', '-g',
+                   '-Wall', '-Wextra', '-Werror', '-Wno-pointer-to-int-cast',
+                   '-Wno-unused-variable', '-Wno-parentheses', *cls.flags,
+                   '-DTEST_MCU_COUNTS', '-I', str(cls.target),
+                   '-I', str(mcu_bounds.CDBoundsTests.target),
+                   str(ROOT / 'tests/menu_cd_transfer.c'), str(source), '-o', str(binary)]
+        result = subprocess.run(command, capture_output=True, text=True, timeout=60)
+        (cls.target / 'mcu-compile.log').write_text(result.stdout + result.stderr)
+        if result.returncode:
+            raise RuntimeError(result.stderr)
+        (cls.target / 'mcu-command.json').write_text(json.dumps(command, indent=2) + '\n')
+        inputs = [ROOT / 'tests/menu_cd_transfer.c',
+                  ROOT / 'tests/cdc_bounds.c', ROOT / 'tests/cdc_copy.c',
+                  ROOT / 'tests/test_menu_cd_transfer.py',
+                  ROOT / 'tests/test_cdc_bounds.py', source,
+                  cls.target / 'transfers.inc', cls.target / 'timing.inc']
+        inputs += [mcu_bounds.CDBoundsTests.target / name for name in
+                   ('bounds.inc', 'copy.inc', 'types.h')]
+        (cls.target / 'mcu-inputs.json').write_text(json.dumps(
+            {str(path): hashlib.sha256(path.read_bytes()).hexdigest() for path in inputs},
+            indent=2) + '\n')
+        cls.binaries['mcu'] = binary
+        return binary
+
     def scenario(self, name, kind='transfers'):
+        if kind == 'mcu': self.mcu_binary()
         result = subprocess.run([str(self.binaries[kind]), name], capture_output=True,
                                 text=True, timeout=30,
                                 env={**os.environ, 'UBSAN_OPTIONS': 'halt_on_error=1'})
@@ -80,6 +117,44 @@ class MenuCDTransferTests(unittest.TestCase):
     def test_reads_preserve_partial_tails_and_form2_slicing(self):
         self.scenario('read')
 
+    def test_reader_accepts_actual_mcu_fifo_and_data_end_counts(self):
+        self.scenario('read', 'mcu')
+
+    def test_mcu_partial_count_and_strict_comparison_control(self):
+        self.scenario('mcu-count', 'mcu')
+        selected = (self.target / 'mcu-count.log').read_text()
+        self.assertIn('result=1 produced_words=1024 consumed_words=2', selected)
+
+        # Recreate only the old exact-count comparison in copied menu source.
+        code = (self.target / 'transfers.inc').read_bytes()
+        guard = b'words < (bytes + 1)/2 || words > 1162'
+        self.assertEqual(code.count(guard), 1)
+        inverse = self.target / 'strict-count'
+        inverse.mkdir()
+        altered = code.replace(guard, b'words != (bytes + 1)/2 || words > 1162', 1)
+        (inverse / 'transfers.inc').write_bytes(altered)
+        binary = inverse / 'mcu-strict'
+        command = [*shlex.split(os.environ.get('CC', 'cc')), '-std=gnu11', '-g',
+                   '-Wall', '-Wextra', '-Werror', '-Wno-pointer-to-int-cast',
+                   '-Wno-unused-variable', '-Wno-parentheses', *self.flags,
+                   '-DTEST_MCU_COUNTS', '-DTEST_MCU_STRICT_COUNT',
+                   '-I', str(inverse), '-I', str(self.target),
+                   '-I', str(mcu_bounds.CDBoundsTests.target),
+                   str(ROOT / 'tests/menu_cd_transfer.c'),
+                   str(ROOT / 'tests/menu_cd_transfer_mcu.c'), '-o', str(binary)]
+        compiled = subprocess.run(command, capture_output=True, text=True, timeout=60)
+        (inverse / 'compile.log').write_text(compiled.stdout + compiled.stderr)
+        self.assertEqual(compiled.returncode, 0, compiled.stdout + compiled.stderr)
+        result = subprocess.run([str(binary), 'mcu-count'], capture_output=True,
+                                text=True, timeout=30,
+                                env={**os.environ, 'UBSAN_OPTIONS': 'halt_on_error=1'})
+        (inverse / 'result.log').write_text(result.stdout + result.stderr)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn('result=-1 produced_words=1024 consumed_words=2', result.stdout)
+        (inverse / 'inputs.json').write_text(json.dumps({
+            'transfers.inc': hashlib.sha256(altered).hexdigest(),
+            'command': command}, indent=2) + '\n')
+
     def test_reader_propagates_all_command_failures(self):
         self.scenario('errors')
 
@@ -94,6 +169,9 @@ class MenuCDTransferTests(unittest.TestCase):
 
     def test_music_hook_requires_complete_preload(self):
         self.scenario('hooks')
+
+    def test_music_hook_accepts_actual_mcu_partial_tail_count(self):
+        self.scenario('hooks', 'mcu')
 
     def test_empty_sector_wait_exits_terminal_states_and_preserves_partial_output(self):
         self.scenario('terminal')

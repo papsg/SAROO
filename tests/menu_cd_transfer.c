@@ -1,6 +1,7 @@
 /* Adapted from paps-g 4f7cd16b. Actual menu code with a modeled CD FIFO. */
 #include <assert.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -253,6 +254,13 @@ static struct step { unsigned cmd; int result; u32 words; unsigned offset, exten
 static unsigned used, next;
 static unsigned play_fad=2612, play_sectors;
 static unsigned CR1;
+#ifdef TEST_MCU_COUNTS
+void mcu_transfer_prepare(const u8 *data, unsigned bytes);
+u32 mcu_transfer_read32(void);
+unsigned mcu_transfer_end(unsigned consumed);
+static unsigned mcu_begin;
+static unsigned mcu_last_words;
+#endif
 static u32 clock_value, query_ticks;
 static unsigned timer_reads;
 static __attribute__((unused)) u32 get_timer(void) { timer_reads++; return clock_value; }
@@ -261,6 +269,9 @@ static __attribute__((unused)) u32 get_timer(void) { timer_reads++; return clock
 static void reset(void)
 {
     used=next=fifo_pos=read_words=long_reads=0;
+#ifdef TEST_MCU_COUNTS
+    mcu_last_words = 0;
+#endif
     clock_value=query_ticks=timer_reads=0;
     CR1=0;
     fifo_limit=sizeof stream;
@@ -286,12 +297,22 @@ static int cdc_cmd(int wait, CDCMD *cmd, CDCMD *resp, char *name)
     if(cmd->cr1 == 0x6300) {
         assert(!cmd->cr2 && !cmd->cr3 && cmd->cr4 == 1);
         fifo_pos=step->offset; fifo_limit=step->offset+step->extent;
+#ifdef TEST_MCU_COUNTS
+        if (!step->result) {
+            mcu_transfer_prepare(stream + fifo_pos, step->extent);
+            mcu_begin = fifo_pos;
+        }
+#endif
     }
     if (cmd->cr1 == 0x0200) {
         assert(!cmd->cr2 && !cmd->cr3 && !cmd->cr4);
         fifo_pos = 0;
         fifo_limit = step->result ? 0 : 408;
     }
+#ifdef TEST_MCU_COUNTS
+    if (cmd->cr1 == 0x0600 && !step->result)
+        step->words = mcu_last_words = mcu_transfer_end(fifo_pos - mcu_begin);
+#endif
     CR1=step->status<<8;
     *resp=(CDCMD){CR1,step->words,0,0};
     if(cmd->cr1 == 0x5100) {
@@ -305,9 +326,13 @@ static void clear_hirq(int mask) { (void)mask; }
 static u32 read32(void)
 {
     assert(fifo_pos+4 <= fifo_limit);
+#ifdef TEST_MCU_COUNTS
+    u32 value = mcu_transfer_read32();
+#else
     /* Native scalar value yields the same byte stream on this host as the
      * SH-2's big-endian longword load/store pair. */
     u32 value; memcpy(&value,stream+fifo_pos,4);
+#endif
     fifo_pos+=4; read_words+=2; ++long_reads;
     return value;
 }
@@ -400,6 +425,26 @@ static void test_read(void)
         assert(read_words==2*((size+3)/4));free(buffer);
     }
 }
+#ifdef TEST_MCU_COUNTS
+static void test_mcu_partial_count(void)
+{
+    u8 buffer[8];
+    memset(buffer, 0xcc, sizeof buffer);
+    reset();
+    read_script(1, 2048, 1024);
+    int result = cdc_read_sector(play_fad, 1, buffer + 2);
+    printf("mcu partial result=%d produced_words=%u consumed_words=%u\n",
+           result, mcu_last_words, read_words);
+    assert(mcu_last_words == 1024 && read_words == 2 && next == used);
+    assert(buffer[0] == 0xcc && buffer[1] == 0xcc &&
+           buffer[2] == stream[0] && buffer[3] == 0xcc);
+#ifdef TEST_MCU_STRICT_COUNT
+    assert(result == -1);
+#else
+    assert(result == 1);
+#endif
+}
+#endif
 static void test_errors(void)
 {
     const int errors[]={-3,-5,-6};
@@ -612,6 +657,9 @@ int main(int argc,char **argv)
     if(!strcmp(argv[1],"copy")) test_copy();
     else if(!strcmp(argv[1],"toc")) test_toc();
     else if(!strcmp(argv[1],"read")) test_read();
+#ifdef TEST_MCU_COUNTS
+    else if(!strcmp(argv[1],"mcu-count")) test_mcu_partial_count();
+#endif
     else if(!strcmp(argv[1],"errors")) test_errors();
     else if(!strcmp(argv[1],"counts")) test_counts();
     else if(!strcmp(argv[1],"admission")) test_admission();
