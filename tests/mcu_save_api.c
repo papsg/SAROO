@@ -1,5 +1,7 @@
-/* Adapted from paps-g 1f90bc28. Coupled source test: actual Saturn API -> actual MCU -> actual FatFs.
- * Backup structs use host byte order here; this is not an SH-2 bus emulator. */
+/* Adapted from paps-g 1f90bc28 and d5cb72ea. Coupled source test: actual
+ * Saturn API -> actual MCU -> actual FatFs. Backup structs use host byte order
+ * here; this is not an SH-2 bus emulator. Bridge only the two MEMS magic words
+ * at the transport boundary so MCU reopen sees the real Saturn byte order. */
 #define main startup_test_main
 #include "mcu_save_startup.c"
 #undef main
@@ -19,7 +21,21 @@ static u16 *test_command(void)
     int flushing = command == SSCMD_SSAVE || command == SSCMD_SMEMS;
     if (fault_only_flush && !flushing) armed = 0;
     if (command == SSCMD_SSAVE) result = flush_savefile();
-    else if (command == SSCMD_SMEMS) result = flush_smems(test_arg);
+    else if (command == SSCMD_SMEMS) {
+        u8 saved[8], *header = (u8 *)MEMS_HEADER;
+        if (test_arg & MEMS_HDR) {
+            memcpy(saved, header, sizeof saved);
+            for (unsigned word = 0; word < 2; word++) {
+                u32 value;
+                memcpy(&value, saved + word * 4, sizeof value);
+                for (unsigned byte = 0; byte < 4; byte++)
+                    header[word * 4 + byte] = (u8)(value >> (24 - byte * 8));
+            }
+        }
+        result = flush_smems(test_arg);
+        /* The menu retains the original in-memory header even on failure. */
+        if (test_arg & MEMS_HDR) memcpy(header, saved, sizeof saved);
+    }
     else {
         assert(command == SSCMD_LMEMS);
         if (test_arg & START_BLOCK) header_commands++;
@@ -63,6 +79,12 @@ static void reload_buffers(void)
     assert(f_read(&ss_fp,test_shared,65536,&count) == 0 && count == 65536);
     assert(f_lseek(&sm_fp,0) == 0);
     assert(f_read(&sm_fp,(void*)MEMS_HEADER,8192,&count) == 0 && count == 8192);
+    for (unsigned word = 0; word < 2; word++) {
+        u8 *bytes = (u8 *)MEMS_HEADER + word * 4;
+        u32 value = 0;
+        for (unsigned byte = 0; byte < 4; byte++) value = (value << 8) | bytes[byte];
+        memcpy(bytes, &value, sizeof value);
+    }
     msav_blk = mblk_start = mblk_end = sm_index0 = sm_index1 = 0;
     mblk_bmp[0] = mblk_bmp[1] = 0;
 #ifdef SAVE_WRITING
@@ -280,17 +302,13 @@ static void disk_retry(int writing)
         fail_window=2;
         assert(sro_bup_write(1,&request,data,0)==BUP_BROKEN && phase(1)==1);
         assert(sm_fp.err==FR_DISK_ERR);
-        assert(sro_bup_write(1,&request,retry,0)==BUP_BROKEN && phase(1)==1);
     } else {
         disk_read_fault=1;memset(data,0xcc,32);
         assert(sro_bup_read(1,target.file_name,data)==BUP_BROKEN && sm_fp.err==FR_DISK_ERR);
-        assert(sro_bup_read(1,target.file_name,data)==BUP_BROKEN);
         for (int i=0;i<32;i++) assert(data[i]==0xcc);
     }
-    /* Only this test fixture reopens the MCU file; there is no production
-     * automatic recovery command yet, and no reset of the pending payload. */
-    assert(f_close(&sm_fp)==FR_OK);
-    assert(f_open(&sm_fp,SMEMS_FILE,FA_READ|FA_WRITE)==FR_OK);
+    /* The next ordinary backup call must recover without a harness reopen or
+     * reset of the pending payload. */
     if (writing) {
         assert(sro_bup_write(1,&request,retry,0)==0 && phase(1)==0);
         reload_buffers();check_record(1,&request,retry);

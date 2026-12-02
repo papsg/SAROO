@@ -42,7 +42,7 @@ class MCUSaveAPITests(MCUSaveTest):
         self.invoke('directory-warm-small')
         self.invoke('directory-warm-large')
 
-    def test_latched_disk_errors_preserve_state_until_explicit_mcu_file_recovery(self):
+    def test_latched_disk_errors_recover_through_the_next_ordinary_backup_call(self):
         for mode in ('disk-retry-write','disk-retry-read'):
             with self.subTest(mode=mode): self.invoke(mode)
 
