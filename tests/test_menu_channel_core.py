@@ -70,6 +70,15 @@ class MenuChannelCoreTests(unittest.TestCase):
     def test_key_preparation_and_drain_timeout(self):
         self.invoke("key")
 
+    def test_two_preview_stall_and_progress_preserve_ownership(self):
+        self.invoke("drain-stalled")
+
+    def test_completed_drain_wins_over_expiry(self):
+        self.invoke("drain-completed")
+
+    def test_idle_and_foreign_owner_admission_skip_timer(self):
+        self.invoke("drain-idle")
+
 
 if __name__ == "__main__":
     unittest.main()

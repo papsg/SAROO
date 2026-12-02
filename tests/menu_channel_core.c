@@ -14,15 +14,26 @@ static volatile u16 wire_command, wire_argument;
 static u16 reply, last_command, last_argument;
 static unsigned auto_complete, completions, purges, timer_reads;
 static u32 timer_ticks;
+static unsigned wire_reads, wire_limit, complete_on_read, complete_once, expire_on_completion;
+static unsigned completed_arguments[8];
 static u8 request[64];
 static volatile u16 *wire_register(void)
 {
+    assert(++wire_reads < wire_limit);
+    if (complete_on_read && wire_reads == complete_on_read) auto_complete = 1;
     if (wire_command && auto_complete) {
         last_command = wire_command;
         last_argument = wire_argument;
+        assert(completions < 8);
+        completed_arguments[completions] = wire_argument;
         completions++;
         wire_argument = reply;
         wire_command = 0;
+        if (expire_on_completion) {
+            timer_ticks += 10000000u;
+            expire_on_completion = 0;
+        }
+        if (complete_once) { auto_complete = 0; complete_once = 0; }
     }
     return &wire_command;
 }
@@ -64,6 +75,9 @@ static void reset(unsigned version)
     reply = SSCMD_SAVE_ACK;
     last_command = last_argument = 0;
     auto_complete = completions = purges = timer_reads = timer_ticks = 0;
+    wire_reads = complete_on_read = complete_once = expire_on_completion = 0;
+    wire_limit = UINT32_MAX;
+    memset(completed_arguments, 0, sizeof completed_arguments);
     menu_channel_init(version);
 }
 
@@ -185,10 +199,71 @@ static void key_and_drain(void)
     puts("PASS key/drain");
 }
 
+/* Adapted from paps-g afb17879: two previews, progress, timer wrap and
+ * re-entry after timeout, with a bounded modeled peer. */
+static void drain_stalled(void)
+{
+    const u32 starts[] = {0, UINT32_MAX - 5000000u};
+    const u8 *key = (const u8 *)"0123456789abcdef";
+    for (unsigned start = 0; start < 2; start++)
+    for (int physical = 0; physical < 2; physical++)
+    for (unsigned progress = 0; progress < 2; progress++) {
+        reset(1); timer_ticks = starts[start]; wire_limit = 256;
+        assert(!menu_select_notify(SELECT_ENTER | 7));
+        assert(!menu_select_notify(9));
+        u16 cmd = wire_command, arg = wire_argument;
+        if (progress) { complete_on_read = wire_reads + 6; complete_once = 1; }
+        u8 original[sizeof request]; memcpy(original, request, sizeof original);
+        int result = physical ? menu_load_save(key) : menu_request(SSCMD_LOADDISC, 13);
+        assert(result == -3 && timer_reads == 11);
+        assert(wire_command == cmd && wire_argument == (progress ? 9 : arg));
+        assert(completions == progress && command_lock == 0x80 && !menu_channel.lock);
+        assert(!(menu_channel.flags & MENU_FAULT));
+        assert(menu_channel.flags == (MENU_ENABLED | MENU_ACTIVE |
+                                     (progress ? 0 : MENU_QUEUED)));
+        assert(menu_channel.argument == 9 && !memcmp(original, request, sizeof original));
+        assert(!command_enter() && menu_channel_poll() == 1);
+        auto_complete = 1;
+        if (!progress) assert(menu_channel_poll() == 1);
+        assert(!menu_channel_poll());
+        assert(completions == 2 && completed_arguments[0] == (SELECT_ENTER | 7));
+        assert(completed_arguments[1] == 9);
+        result = physical ? menu_load_save(key) : menu_request(SSCMD_LOADDISC, 13);
+        assert(!result && completions == 3 && !command_lock && !menu_channel.lock);
+    }
+    puts("PASS stalled drain");
+}
+
+static void drain_completed(void)
+{
+    /* Observed completion wins even if a subsequent timer read would expire. */
+    reset(1); expire_on_completion = 1;
+    assert(!menu_select_notify(SELECT_EXIT));
+    complete_on_read = wire_reads + 2;
+    assert(!menu_request(SSCMD_LISTDISC, 0));
+    assert(completions == 2 && !command_lock && !menu_channel.lock);
+    puts("PASS completion before expiry");
+}
+
+static void drain_idle(void)
+{
+    reset(1); auto_complete = 1;
+    assert(!menu_request(SSCMD_LISTDISC, 0));
+    assert(!timer_reads && !command_lock && !menu_channel.lock);
+    reset(1); assert(command_enter());
+    assert(menu_request(SSCMD_LISTDISC, 0) == -16);
+    assert(!timer_reads && command_lock == 0x80 && !menu_channel.lock);
+    assert(command_leave());
+    puts("PASS idle/foreign timer cost");
+}
+
 int main(int argc, char **argv)
 {
     assert(argc == 2);
-    if (argv[1][0] == 'c') capability_and_ownership();
+    if (!strcmp(argv[1], "drain-stalled")) drain_stalled();
+    else if (!strcmp(argv[1], "drain-completed")) drain_completed();
+    else if (!strcmp(argv[1], "drain-idle")) drain_idle();
+    else if (argv[1][0] == 'c') capability_and_ownership();
     else if (argv[1][0] == 'r') reply_domains();
     else if (argv[1][0] == 'k') key_and_drain();
     else abort();
