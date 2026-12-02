@@ -11,6 +11,7 @@ static u8 test_ip[17] = "TESTGAME00000001";
 
 u16 test_arg;
 static u16 command;
+static int expect_tagged;
 static int fault_only_flush;
 static unsigned fail_window;
 static unsigned header_commands, window_commands, flush_commands;
@@ -18,6 +19,9 @@ static u16 *test_command(void)
 {
     if (!command) return &command;
     int saved_armed = armed, result;
+    u16 ack = command & SSCMD_SAVE_ACK;
+    assert(!!ack == expect_tagged);
+    command &= ~SSCMD_SAVE_ACK;
     int flushing = command == SSCMD_SSAVE || command == SSCMD_SMEMS;
     if (fault_only_flush && !flushing) armed = 0;
     if (command == SSCMD_SSAVE) result = flush_savefile();
@@ -48,7 +52,7 @@ static u16 *test_command(void)
         result = load_smems(test_arg);
     }
     if (flushing) flush_commands++;
-    test_arg = result; command = 0; armed = saved_armed;
+    test_arg = result | ack; command = 0; armed = saved_armed;
     return &command;
 }
 static void reset_counts(void)
@@ -318,6 +322,9 @@ static void disk_retry(int writing)
 int main(int argc,char **argv)
 {
     assert(argc==6);const char *mode=argv[2];int dev=atoi(argv[3]);
+    if (!strncmp(mode,"tagged-",7)) {
+        save_ack = SSCMD_SAVE_ACK; expect_tagged = 1; mode += 7;
+    }
     fault=argv[4];fault_nth=atoi(argv[5]);fault_target=dev;
     disk=fopen(argv[1],"r+b");assert(disk);FATFS fs;assert(f_mount(&fs,"0:",1)==0);
     assert(f_mkdir("/SAROO")==0);make_archive(0,65536,0);make_archive(1,0x800000,0);

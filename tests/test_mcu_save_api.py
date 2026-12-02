@@ -46,4 +46,13 @@ class MCUSaveAPITests(MCUSaveTest):
         for mode in ('disk-retry-write','disk-retry-read'):
             with self.subTest(mode=mode): self.invoke(mode)
 
+    def test_tagged_commands_preserve_real_fatfs_failures_and_retries(self):
+        for dev in (0,1):
+            for mode in ('commit-new','commit-overwrite','delete-commit'):
+                for fault in ('write-error','sync-error'):
+                    with self.subTest(dev=dev,mode=mode,fault=fault):
+                        self.invoke('tagged-' + mode,dev,fault)
+        for mode in ('disk-retry-write','disk-retry-read'):
+            with self.subTest(mode=mode): self.invoke('tagged-' + mode)
+
 if __name__=='__main__':unittest.main()
