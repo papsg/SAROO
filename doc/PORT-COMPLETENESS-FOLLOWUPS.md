@@ -1,6 +1,6 @@
-# Private-to-public port completeness: nine follow-ups
+# Private-to-public port completeness: ten follow-ups
 
-These entries close nine selected gaps from the private development history.
+These entries close ten selected gaps from the private development history.
 The purpose of this ledger is to show what was ported into public `main`,
 including test-only changes. It does not rank findings by whether a current
 hardware failure has been observed. Original SAROO work remains credited to
@@ -15,6 +15,7 @@ commits.
 | 48 | `b483124c` / AUD-RES-019 | [`2300cde`](https://github.com/papsg/SAROO/commit/2300cded240641a4239959998865be9a88068072) | Register deferred thread-flag processing at its existing ISR producer, not at every thread creation. |
 | 49 | `b483124c` / AUD-RES-023 | [`4af6042`](https://github.com/papsg/SAROO/commit/4af6042958366713f03ca46b97e3c5651f6f921e) | Gate six empty RTX timeout events in the GNU App, with recorder and custom-hook refusal. |
 | 50 | `8da2769d` / AUD-MCU-029 | [`a5b3324`](https://github.com/papsg/SAROO/commit/a5b3324c2792ab77d27d059d74f6964c9417311f) | Preserve the exFAT short-FAT cross-owner write witness and its valid and guard-disabled controls. |
+| 51 | `495794eb` / MCU-FS-006 | [`e5f585e`](https://github.com/papsg/SAROO/commit/e5f585e7d9888ee4b79d90dce37c728f057847d2) | Assert that a completed FAT32 seek prefix survives a later read failure and close, with a source-local inverse control. |
 | 63 | `e7ed50b6` | [`f863631`](https://github.com/papsg/SAROO/commit/f8636319197f072b6e4dc00643422c27800a60d1) | MCU `%s` formatting scans only bytes that can affect output or right alignment. |
 | 65 | `33b51a8c` | [`ed9dd8e`](https://github.com/papsg/SAROO/commit/ed9dd8e3661f40435d6305bec9698b5d266fa8ee) | CD-player handoff resets nine UBC registers through the existing volatile register definitions. |
 | 66 | `33b51a8c` | [`64f386a`](https://github.com/papsg/SAROO/commit/64f386a1d6c86fa40f5a465bae71c4ec18875fde) | The same handoff zeros the divider control through a volatile 32-bit register definition. |
@@ -134,6 +135,35 @@ evidence and test coverage, not another firmware change: the standard MCU App
 is FAT32-only, while this test deliberately enables optional generic exFAT.
 The generated host image and guard-disabled inverse establish a source-layer
 corruption path and its refusal, not physical SD-card or Saturn qualification.
+
+## Lead 51: interrupted FAT32 seek prefix
+
+Paps-g's private MCU-FS-006 fixture (`495794eb`) included a third-read fault
+after a fragmented writable seek had linked one new cluster. Public firmware
+already publishes each completed prefix in `f_lseek`; the public growth fixture
+did not compare that accepted file position with the size persisted at close.
+The [FatFs `f_lseek` contract](https://elm-chan.org/fsw/ff/doc/lseek.html)
+describes writable seek as file expansion, and the
+[`f_close` contract](https://elm-chan.org/fsw/ff/doc/close.html) requires changed
+cached file information to be written back.
+
+The public source-connected fixture now records `f_tell` at the operation
+boundary and requires the remounted file size to include that accepted extent.
+Its healthy FAT32 control expands 1,024→2,048 bytes. With the third read
+faulted, the selected source returns a disk error after accepting 1,536 bytes;
+close performs one read, two writes and one sync, and the remounted file size,
+raw chain and free count agree. A temporary build that disables only the
+intermediate file-size update retains the 1,536-byte file position but
+publishes only 1,024 bytes. It performs no close I/O and fails the new extent
+assertion. The inverse source exists only under ignored `tests/build`; no
+production source is edited.
+
+Run `python3 -B -m unittest discover -s tests -p test_fatfs_growth.py -v`.
+All eight fixture methods pass under ASan/UBSan. The new healthy, faulted and
+inverse controls also pass at O2 with `SAROO_FIRMWARE_SAVE_PROFILE=release`.
+This is a test-only port of the private witness, not a new firmware change.
+It qualifies the host block-device behavior of the selected FatFs source,
+not SD-card fault timing or a Saturn game.
 
 ## Lead 63: bounded MCU string scan
 
