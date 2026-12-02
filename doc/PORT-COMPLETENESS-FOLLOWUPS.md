@@ -1,6 +1,6 @@
 # Private-to-public port completeness follow-ups
 
-These entries close twenty-one selected gaps and identify one duplicate from the
+These entries close twenty-two selected gaps and identify one duplicate from the
 private development history.
 The purpose of this ledger is to show what was ported into public `main`,
 including test-only changes. It does not rank findings by whether a current
@@ -16,6 +16,7 @@ commits.
 | 8 | `3c773b0d` | [`6fbe3b5`](https://github.com/papsg/SAROO/commit/6fbe3b5) | Independently inspect complete SJR1 record bytes beyond the C decoder and CRC checks. |
 | 18 | `0b8d2172` | [`5109b25`](https://github.com/papsg/SAROO/commit/5109b252dc2c2ac83f9758bcd442d3c2cb7873a3) | Compile-time admission for the retained file-range marker. |
 | 20 | `b4ba2dbf3` | [`9391405`](https://github.com/papsg/SAROO/commit/9391405fe161f2e50a9f96e99c09f13f66a3fc5a) | The CD file-end test accepts EFLS without requiring PEND. |
+| 27 | `afb17879` | [`b64aa34`](https://github.com/papsg/SAROO/commit/b64aa34) | Exercise the bounded menu preview drain with two previews, partial progress, timer wrap, completion priority and idle/foreign ownership. |
 | 48 | `b483124c` / AUD-RES-019 | [`2300cde`](https://github.com/papsg/SAROO/commit/2300cded240641a4239959998865be9a88068072) | Register deferred thread-flag processing at its existing ISR producer, not at every thread creation. |
 | 49 | `b483124c` / AUD-RES-023 | [`4af6042`](https://github.com/papsg/SAROO/commit/4af6042958366713f03ca46b97e3c5651f6f921e) | Gate six empty RTX timeout events in the GNU App, with recorder and custom-hook refusal. |
 | 50 | `8da2769d` / AUD-MCU-029 | [`a5b3324`](https://github.com/papsg/SAROO/commit/a5b3324c2792ab77d27d059d74f6964c9417311f) | Preserve the exFAT short-FAT cross-owner write witness and its valid and guard-disabled controls. |
@@ -500,3 +501,22 @@ and Saturn behavior remain untested.
 
 These ports were made without USB or new CDON work, runtime diagnostics,
 device operations, or changes to the private repository.
+
+## Lead 27: bounded preview-drain regression coverage
+
+Adapted from paps-g's private `afb178795f24d04cb7eb51cda0ac752f228e5401`
+channel fixture. Public production already has the bounded admission and
+completion rules in `Firm_Saturn/menu_channel.c`; this adds the omitted
+modeled-peer test cases. It checks two queued previews and both no-progress
+and one-completion stalls across ordinary and wrapping timer values, then
+requires polling and an explicit retry to finish. Separate cases establish
+that observed completion wins at the deadline and that idle or foreign-owned
+admission does not read the timer. These are SAROO's command-channel rules,
+not a Sega hardware timing claim.
+
+Run `python3 -B -m unittest discover -s tests -p test_menu_channel_core.py -v`
+and repeat with `SAROO_MENU_CHANNEL_PROFILE=release`. All six methods pass in
+ASan/UBSan and O2 builds. The earlier external unbounded-admission control
+fails the stalled case; its evidence remains in the audit archive. This test
+models the peer completion and host timer. MCU dispatch, hardware timing and
+game behavior are outside its scope.
