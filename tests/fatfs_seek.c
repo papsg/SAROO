@@ -9,6 +9,12 @@
 #include <pthread.h>
 static FILE *disk;
 static LBA_t sectors;
+/* The wide fixture uses freshly truncated sparse host storage. Check every
+ * zero-filled sector that FatFs supplies, but do not materialize five GiB of
+ * known zeroes. Adapted from paps-g's private SSR-165 test (14edd9cd). */
+static LBA_t zero_begin, zero_end, zero_next;
+static uint64_t zero_sectors;
+static int zero_model;
 static LBA_t boot_alias, boot_alias_span;
 static LBA_t watched_start, watched_length;
 static unsigned outside_writes, watch_partition, watched_vbr_reads;
@@ -83,6 +89,15 @@ DRESULT disk_write(BYTE drive,const BYTE *data,LBA_t sector,UINT count)
         }
         failures++;
         return RES_ERROR;
+    }
+    if (zero_model && sector >= zero_begin && sector < zero_end) {
+        static const BYTE zero[512];
+        assert(sector == zero_next && count <= zero_end - sector);
+        for (UINT i = 0; i < count; ++i)
+            assert(!memcmp(data + (size_t)i * 512, zero, sizeof zero));
+        zero_next += count;
+        zero_sectors += count;
+        return RES_OK;
     }
     assert(!fseeko(disk,(off_t)sector*512,SEEK_SET));return fwrite(data,512,count,disk)==count?RES_OK:RES_ERROR;
 }
@@ -180,11 +195,20 @@ static void seek_file(void)
     assert(f_mount(&fs,"0:",1)==0);
     assert(f_open(&other,"/neighbor.bin",FA_CREATE_ALWAYS|FA_WRITE)==0);
     BYTE neighbor[8192],actual[8192];for(unsigned i=0;i<sizeof(neighbor);i++)neighbor[i]=i*17;
-    assert(f_write(&other,neighbor,sizeof(neighbor),&count)==0 && count==sizeof(neighbor) && f_close(&other)==0);
+    assert(f_write(&other,neighbor,sizeof(neighbor),&count)==0 && count==sizeof(neighbor));
+    DWORD neighbor_cluster=other.obj.sclust;
+    assert(f_close(&other)==0);
     assert(f_open(&file,"/wide.bin",FA_CREATE_ALWAYS|FA_READ|FA_WRITE)==0);
     const FSIZE_t end=5ULL*1024*1024*1024+128;
-    assert(f_lseek(&file,end)==0 && f_tell(&file)==end);marker=0xb7;
+    assert(f_lseek(&file,end)==0 && f_tell(&file)==end);
+    assert(file.obj.stat==2 && file.obj.sclust>neighbor_cluster);
+    zero_begin=fs.database+(file.obj.sclust-2)*fs.csize;
+    assert(zero_begin>=fs.database+(neighbor_cluster-2)*fs.csize+(sizeof(neighbor)+511)/512);
+    zero_end=zero_begin+(LBA_t)(end/512);zero_next=zero_begin;zero_model=1;
+    marker=0xb7;
     assert(f_write(&file,&marker,1,&count)==0 && count==1);
+    zero_model=0;
+    assert(zero_next==zero_end && zero_sectors==end/512);
     const FSIZE_t points[]={0,1,65535,65536,65537,0xffffffffULL,0x100000000ULL,
         0x100000001ULL,5ULL*1024*1024*1024-1,5ULL*1024*1024*1024,end};
     unsigned num=sizeof(points)/sizeof(points[0]);
@@ -205,7 +229,7 @@ static void seek_file(void)
     assert(f_open(&other,"/neighbor.bin",FA_READ)==0);
     assert(f_read(&other,actual,sizeof(actual),&count)==0 && count==sizeof(actual) && !memcmp(neighbor,actual,sizeof(actual)));
     assert(f_close(&other)==0 && f_mount(NULL,"0:",0)==0);
-    printf("exFAT wide file bytes=%llu marker_positions=%u reads=%u writes=%u\n",(unsigned long long)end+1,num,reads,writes);
+    printf("exFAT wide file bytes=%llu marker_positions=%u reads=%u writes=%u zero_sectors=%llu\n",(unsigned long long)end+1,num,reads,writes,(unsigned long long)zero_sectors);
 }
 #endif
 

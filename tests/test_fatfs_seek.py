@@ -66,13 +66,18 @@ class FatFsSeekTests(unittest.TestCase):
             result = subprocess.run([str(binary or self.binary), str(card), mode, str(value)], capture_output=True,
                 timeout=90, env={**os.environ, 'UBSAN_OPTIONS': 'halt_on_error=1', 'ASAN_OPTIONS': 'detect_leaks=0'})
             physical = card.stat().st_blocks*512
+            if mode == 'seek':
+                self.assertLess(physical, 16 * 1024**2,
+                                'The wide seek must retain bounded host storage')
         self.results.append(dict(mode=mode, value=value, returncode=result.returncode, physical_bytes=physical,
             stdout=result.stdout.decode(errors='replace'), stderr=result.stderr.decode(errors='replace')))
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         return result
 
     def test_cluster_comparison_matches_division_at_64_bit_boundaries(self): self.invoke('math')
-    def test_actual_seek_read_write_preserves_wide_offsets_and_neighbors(self): self.invoke('seek')
+    def test_actual_seek_read_write_preserves_wide_offsets_and_neighbors(self):
+        result = self.invoke('seek')
+        self.assertIn(b'zero_sectors=10485760', result.stdout)
 
     def test_fragmented_fat32_and_exfat_cross_cluster_reads(self):
         for value in (0, 1):
