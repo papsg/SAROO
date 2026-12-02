@@ -1,6 +1,7 @@
 # Private-to-public port completeness follow-ups
 
-These entries close fifteen selected gaps from the private development history.
+These entries close sixteen selected gaps and identify one duplicate from the
+private development history.
 The purpose of this ledger is to show what was ported into public `main`,
 including test-only changes. It does not rank findings by whether a current
 hardware failure has been observed. Original SAROO work remains credited to
@@ -22,6 +23,7 @@ commits.
 | 55 | `7b490a72` / SSR-036 | [`44a424f`](https://github.com/papsg/SAROO/commit/44a424f) | Exercise the selected full CD worker and command handoff against fragmented FAT32, including an old-phase inverse control. |
 | 56 | `0dce8f0c` / SSR-102 | [`c0a94a2`](https://github.com/papsg/SAROO/commit/c0a94a2) | Sweep every early-NUL position in the browser MEMS name identity test, with equal-padding and divergent-padding cases. |
 | 57 | `99d0b565` / SSR-107 | Covered by [lead 51](https://github.com/papsg/SAROO/commit/e5f585e7d9888ee4b79d90dce37c728f057847d2) | The accepted seek extent and source-local old-growth inverse are already in the public growth fixture; no duplicate port. |
+| 58 | `20c97a9d` / SSR-158 | [`eaacf50`](https://github.com/papsg/SAROO/commit/eaacf50) | Compare the full guarded menu framebuffer after actual multi-glyph rendering with supplementary characters and explicit fallback squares. |
 | 63 | `e7ed50b6` | [`f863631`](https://github.com/papsg/SAROO/commit/f8636319197f072b6e4dc00643422c27800a60d1) | MCU `%s` formatting scans only bytes that can affect output or right alignment. |
 | 65 | `33b51a8c` | [`ed9dd8e`](https://github.com/papsg/SAROO/commit/ed9dd8e3661f40435d6305bec9698b5d266fa8ee) | CD-player handoff resets nine UBC registers through the existing volatile register definitions. |
 | 66 | `33b51a8c` | [`64f386a`](https://github.com/papsg/SAROO/commit/64f386a1d6c86fa40f5a465bae71c4ec18875fde) | The same handoff zeros the divider control through a volatile 32-bit register definition. |
@@ -296,6 +298,23 @@ source with only the completed-prefix update removed. The healthy control,
 third-read fault and inverse all remain present. All eight current growth
 methods pass under ASan/UBSan. This audit lead is a duplicate of that public
 test port; no additional code change is warranted.
+
+## Lead 58: complete menu frame for supplementary labels
+
+Paps-g's private SSR-158 case (`20c97a9d`) rendered a label containing two
+supplementary characters and compared the entire framebuffer with a label
+containing two explicit fallback squares. The public decoder, font lookup and
+raster tests already covered those parts separately. The adapted test now
+extracts the selected `menu_draw_string` and `fb_draw_font` functions as well,
+then compares every byte of the guarded frame after both actual draws.
+It also checks that supplementary lookups return the square while an ordinary
+Latin `A` remains distinct. [RFC 3629 §§3–4](https://www.rfc-editor.org/rfc/rfc3629#section-3)
+defines four-byte UTF-8 scalars; the fallback square is SAROO display policy.
+
+Run `python3 -B -m unittest discover -s tests -p test_menu_utf8.py -v`:
+all four methods pass under ASan/UBSan, including the full-frame check and
+independent decoder corpus. This is host rendering equivalence, not a Saturn
+display or gameplay qualification. Production code is unchanged.
 
 ## Lead 63: bounded MCU string scan
 
