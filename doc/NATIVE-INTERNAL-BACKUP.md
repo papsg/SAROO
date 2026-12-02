@@ -122,6 +122,11 @@ cost rather than the private 128-byte transport stride. It lists a 992-byte
 native save as 18 blocks and a 992-byte old-format save as nine, and checks
 both complete payload exports without changing the archive. This is a host
 display correction; it makes no claim about game-side directory behavior.
+The later [audit lead 69 test](../tests/test_savetool_slots.py) also derives
+each displayed count from the saved allocation bits and checks stored free
+space. It covers the legacy 129-byte step and the 65,280-byte full slot,
+including byte-exact export and unchanged archives. The public tool code is
+unchanged by that test port.
 
 Private SSR-018 concerned the order in which private test patches were applied.
 The public [journal binding fixture](../tests/test_save_journal_binding.py)

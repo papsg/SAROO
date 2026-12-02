@@ -1,6 +1,6 @@
 # Private-to-public port completeness follow-ups
 
-These entries close seventeen selected gaps and identify one duplicate from the
+These entries close eighteen selected gaps and identify one duplicate from the
 private development history.
 The purpose of this ledger is to show what was ported into public `main`,
 including test-only changes. It does not rank findings by whether a current
@@ -25,6 +25,7 @@ commits.
 | 57 | `99d0b565` / SSR-107 | Covered by [lead 51](https://github.com/papsg/SAROO/commit/e5f585e7d9888ee4b79d90dce37c728f057847d2) | The accepted seek extent and source-local old-growth inverse are already in the public growth fixture; no duplicate port. |
 | 58 | `20c97a9d` / SSR-158 | [`eaacf50`](https://github.com/papsg/SAROO/commit/eaacf50) | Compare the full guarded menu framebuffer after actual multi-glyph rendering with supplementary characters and explicit fallback squares. |
 | 59 | `14edd9cd` / SSR-165 | [`ecf3764`](https://github.com/papsg/SAROO/commit/ecf3764) | Bound the five-gigabyte exFAT seek fixture while checking every ordered zero sector, marker and neighbor. |
+| 69 | `32afb69a` / SSR-045 | [`648caff`](https://github.com/papsg/SAROO/commit/648caff) | Check save-tool listing counts against independent allocation bitmaps and stored free counts, including legacy 129-byte and 65,280-byte boundaries. |
 | 63 | `e7ed50b6` | [`f863631`](https://github.com/papsg/SAROO/commit/f8636319197f072b6e4dc00643422c27800a60d1) | MCU `%s` formatting scans only bytes that can affect output or right alignment. |
 | 65 | `33b51a8c` | [`ed9dd8e`](https://github.com/papsg/SAROO/commit/ed9dd8e3661f40435d6305bec9698b5d266fa8ee) | CD-player handoff resets nine UBC registers through the existing volatile register definitions. |
 | 66 | `33b51a8c` | [`64f386a`](https://github.com/papsg/SAROO/commit/64f386a1d6c86fa40f5a465bae71c4ec18875fde) | The same handoff zeros the divider control through a volatile 32-bit register definition. |
@@ -336,6 +337,30 @@ from `tests`. It passes under ASan/UBSan: the selected run reported
 allocated host bytes. The same wide test and both fragmented FAT32/exFAT
 controls pass at O2. This bounds and deepens a host test; it does not measure
 SD throughput or qualify Saturn behavior. Firmware source is unchanged.
+
+## Lead 69: independent save-tool listing geometry
+
+Paps-g's private SSR-045 test (`32afb69a`) compared listing counts with the
+archive's allocation bitmap and stored free count. The public host tool's
+slot-aware listing correction was already present, but its checked-in mixed
+archive test used only formula-derived expected counts. The adapted test now
+counts bits independently for native and old-format slots, subtracts their
+two or one reserved blocks, checks the stored free count and parses the exact
+CLI listing result. It adds the 129-byte legacy transition and a separate
+65,280-byte legacy save that consumes every block. All cases export their
+complete payloads without changing the archive.
+
+The [Sega System Library User's Guide, Backup Library §§2.1–2.3](https://antime.kapsi.fi/sega/files/ST-162-R1-092994.pdf)
+defines the device-facing backup API and geometry fields. SAROO's two private
+slot layouts and their bitmap accounting are project formats, not rules from
+that Sega guide. Run
+`python3 -B -m unittest discover -s tests -p test_savetool_slots.py -v`:
+all eleven methods pass under ASan/UBSan. The two focused listing methods
+also pass with the public CLI compiled at O2. A copied-source inverse that
+restores the old 128-byte listing formula reports nine blocks for a native
+992-byte save whose bitmap requires eighteen; its legacy 992-byte control
+still reports nine. The inverse stays under ignored `tests/build`. This port
+changes tests only; it does not qualify physical save storage or Saturn use.
 
 ## Lead 63: bounded MCU string scan
 
