@@ -1,6 +1,6 @@
-# Private-to-public port completeness: eight follow-ups
+# Private-to-public port completeness: nine follow-ups
 
-These entries close eight selected gaps from the private development history.
+These entries close nine selected gaps from the private development history.
 The purpose of this ledger is to show what was ported into public `main`,
 including test-only changes. It does not rank findings by whether a current
 hardware failure has been observed. Original SAROO work remains credited to
@@ -14,6 +14,7 @@ commits.
 | 20 | `b4ba2dbf3` | [`9391405`](https://github.com/papsg/SAROO/commit/9391405fe161f2e50a9f96e99c09f13f66a3fc5a) | The CD file-end test accepts EFLS without requiring PEND. |
 | 48 | `b483124c` / AUD-RES-019 | [`2300cde`](https://github.com/papsg/SAROO/commit/2300cded240641a4239959998865be9a88068072) | Register deferred thread-flag processing at its existing ISR producer, not at every thread creation. |
 | 49 | `b483124c` / AUD-RES-023 | [`4af6042`](https://github.com/papsg/SAROO/commit/4af6042958366713f03ca46b97e3c5651f6f921e) | Gate six empty RTX timeout events in the GNU App, with recorder and custom-hook refusal. |
+| 50 | `8da2769d` / AUD-MCU-029 | [`a5b3324`](https://github.com/papsg/SAROO/commit/a5b3324c2792ab77d27d059d74f6964c9417311f) | Preserve the exFAT short-FAT cross-owner write witness and its valid and guard-disabled controls. |
 | 63 | `e7ed50b6` | [`f863631`](https://github.com/papsg/SAROO/commit/f8636319197f072b6e4dc00643422c27800a60d1) | MCU `%s` formatting scans only bytes that can affect output or right alignment. |
 | 65 | `33b51a8c` | [`ed9dd8e`](https://github.com/papsg/SAROO/commit/ed9dd8e3661f40435d6305bec9698b5d266fa8ee) | CD-player handoff resets nine UBC registers through the existing volatile register definitions. |
 | 66 | `33b51a8c` | [`64f386a`](https://github.com/papsg/SAROO/commit/64f386a1d6c86fa40f5a465bae71c4ec18875fde) | The same handoff zeros the divider control through a volatile 32-bit register definition. |
@@ -104,6 +105,35 @@ Scoped Clippy for the firmware-build binary passes. The repository-wide
 all-targets warning gate still stops in the existing `cpufeatures_contract`
 test's deprecated `u8::max_value` macro expansion; this port does not alter
 that unrelated test.
+
+## Lead 50: exFAT FAT/heap overlap write witness
+
+Paps-g's private AUD-MCU-029 case (`8da2769d`) showed why a short exFAT FAT
+must be refused before a filesystem mount is published. The public
+[geometry guard](https://github.com/papsg/SAROO/commit/3fb78c7) already checks
+that the declared FAT holds every cluster entry and ends before the cluster
+heap. The missing port was the cross-owner write test. The
+[Microsoft exFAT specification, §2 Table 3 and §§3.1.6–3.1.9](https://learn.microsoft.com/en-us/windows/win32/fileio/exfat-specification)
+defines those distinct FAT and heap extents and their boot-sector fields.
+
+The source-connected public fixture now makes a formatted exFAT image with an
+empty target and a neighboring file. Its valid control writes 1,025 bytes to
+the target, remounts and reads both files back. The malformed case moves the
+cluster heap, declares a one-sector FAT for 8,192 clusters, and makes the
+neighbor's sector also serve as the missing FAT sector for the target's
+fragmented allocation. The selected source refuses that mount after 13 reads,
+with zero writes and zero changed neighbor bytes. A temporary test build that
+disables only the two relevant geometry checks mounts the same image and
+changes eight neighbor bytes in eight device writes. This inverse build is
+created under ignored `tests/build`; no production source is edited.
+
+Run `python3 -B -m unittest discover -s tests -p test_fatfs_seek.py -v`.
+All 30 fixture methods pass under ASan/UBSan. The new three-control method also
+passes with `SAROO_FIRMWARE_SAVE_PROFILE=release` (optimized O2). This ports
+evidence and test coverage, not another firmware change: the standard MCU App
+is FAT32-only, while this test deliberately enables optional generic exFAT.
+The generated host image and guard-disabled inverse establish a source-layer
+corruption path and its refusal, not physical SD-card or Saturn qualification.
 
 ## Lead 63: bounded MCU string scan
 
