@@ -11,6 +11,8 @@ typedef uint16_t u16;
 #include "../Firm_Saturn/font_latin.h"
 static const u8 *font_cjk;
 static int llen = 32;
+static u8 guarded_frame[32 + 512 * 256 + 32];
+static u8 *fbptr = guarded_frame + 32;
 #include "font_renderer_source.inc"
 
 int main(int argc, char **argv)
@@ -40,7 +42,24 @@ int main(int argc, char **argv)
     int advance = fb_draw_font_buf(actual + 1, 0, 0x10, find_font(scalar), 0, 31);
     assert(advance == fb_draw_font_buf(expected + 1, 0, 0x10, square, 0, 31));
     assert(!memcmp(actual, expected, sizeof(actual)));
+
+    /* Paps-g's SSR-158 complete-frame control (20c97a9d), adapted to the
+     * selected public menu_draw_string and its existing guarded font fixture. */
+    assert(find_font(0x20000) == square && find_font(0x10041) == square);
+    assert(find_font('A') != square);
+    llen = 512;
+    memset(guarded_frame, 0xa5, sizeof(guarded_frame));
+    char text[] = "A\xf0\x9f\x98\x80\xf0\xa0\x80\x80Z";
+    assert(menu_draw_string(16, 24, 0xf0, text, 16, 303) == 0);
+    u8 *reference = malloc(sizeof(guarded_frame));
+    assert(reference);
+    memcpy(reference, guarded_frame, sizeof(guarded_frame));
+    memset(guarded_frame, 0xa5, sizeof(guarded_frame));
+    char explicit_squares[] = "A\xe2\x96\xa1\xe2\x96\xa1Z";
+    assert(menu_draw_string(16, 24, 0xf0, explicit_squares, 16, 303) == 0);
+    assert(!memcmp(reference, guarded_frame, sizeof(guarded_frame)));
+    free(reference);
     free(data);
-    puts("one supplementary scalar renders one guarded fallback square");
+    puts("supplementary scalars match explicit squares in complete guarded menu frame");
     return 0;
 }

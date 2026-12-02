@@ -54,13 +54,15 @@ class MenuUtf8Tests(unittest.TestCase):
 
     def test_supplementary_label_renders_one_fallback_square(self):
         renderer = build_renderer(self.target, fixture='menu_utf8_render.c',
+                                  extra_functions=('int fb_draw_font',
+                                                   'int menu_draw_string'),
                                   source_path=os.environ.get('SAROO_MENU_UTF8_SOURCE'))
         result = subprocess.run([str(renderer), str(ROOT / 'Firm_Saturn/font_cjk.bin')],
                                 capture_output=True, timeout=15,
                                 env={**os.environ, 'ASAN_OPTIONS': 'halt_on_error=1',
                                      'UBSAN_OPTIONS': 'halt_on_error=1'})
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn(b'one supplementary scalar', result.stdout)
+        self.assertIn(b'complete guarded menu frame', result.stdout)
 
     def test_every_nonzero_unicode_scalar_and_exact_byte_extent(self):
         # The reference encoder is Python's standard Unicode codec, not C's
