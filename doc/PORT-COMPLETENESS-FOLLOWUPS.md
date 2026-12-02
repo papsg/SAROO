@@ -1,6 +1,6 @@
 # Private-to-public port completeness follow-ups
 
-These entries close nineteen selected gaps and identify one duplicate from the
+These entries close twenty selected gaps and identify one duplicate from the
 private development history.
 The purpose of this ledger is to show what was ported into public `main`,
 including test-only changes. It does not rank findings by whether a current
@@ -12,6 +12,7 @@ commits.
 | Audit lead | Private source | Public commit | Ported behavior |
 | --- | --- | --- | --- |
 | 4 | `d5cb72ea` | [`67749e5`](https://github.com/papsg/SAROO/commit/67749e5) | The coupled backup/FatFs fixture checks recovery on the next ordinary request, without a test-only file reopen. |
+| 6 | `74999ab0` | [`f35c6b7`](https://github.com/papsg/SAROO/commit/f35c6b7) | The same coupled fixture carries tagged save commands and replies through actual FatFs failure/retry cases. |
 | 18 | `0b8d2172` | [`5109b25`](https://github.com/papsg/SAROO/commit/5109b252dc2c2ac83f9758bcd442d3c2cb7873a3) | Compile-time admission for the retained file-range marker. |
 | 20 | `b4ba2dbf3` | [`9391405`](https://github.com/papsg/SAROO/commit/9391405fe161f2e50a9f96e99c09f13f66a3fc5a) | The CD file-end test accepts EFLS without requiring PEND. |
 | 48 | `b483124c` / AUD-RES-019 | [`2300cde`](https://github.com/papsg/SAROO/commit/2300cded240641a4239959998865be9a88068072) | Register deferred thread-flag processing at its existing ISR producer, not at every thread creation. |
@@ -60,7 +61,37 @@ MCU `save_ready` to refuse a latched disk error makes the write case fail at
 the next ordinary write and the read case at the next ordinary read. This
 checks that the new assertion depends on automatic recovery. It is a host
 test, not a physical Saturn or power-loss qualification. Tagged command
-coverage remains a separate lead 6.
+coverage follows separately in lead 6.
+
+## Lead 6: tagged save acknowledgments across actual FatFs failures
+
+Adapted from paps-g's private `74999ab0` after the lead 4 signature bridge.
+The coupled API fixture now strips the SAROO acknowledgment bit when
+dispatching an MCU save command, then returns that bit with the command
+result. Tagged cases assert that every request really carried the bit; the
+original untagged cases assert its absence. A single shared test definition
+replaces the duplicate in the disc/session fixture. The selected firmware
+already implements this acknowledgment protocol; the change is to host tests
+only. See [save-generation and command completion](SAVE-GENERATION-RECOVERY.md)
+for the production protocol and its separate source-connected checks. The
+tag bit is SAROO protocol, not a Sega backup-library requirement.
+
+The new method covers 14 combinations: both backup devices, three commit or
+delete cases with write and synchronization failures, and MEMS read/write
+recovery after a latched disk error. Before the test transport was adapted,
+all 14 tagged cases failed at its legacy opcode assertion before persistence
+work. With the adaptation, all eight coupled API methods pass under ASan/UBSan
+and at O2, including the existing untagged cases. All 19 related disc/save
+methods pass; the four executable acknowledgment methods also pass, while the
+optional RTL method is skipped when Icarus Verilog is unavailable. Run
+`python3 -B -m unittest discover -s tests -p test_mcu_save_api.py -v` and
+repeat with `SAROO_FIRMWARE_SAVE_PROFILE=release`; run the related suites
+with `test_mcu_save_disc.py` and `test_save_ack.py` as the `-p` patterns.
+
+The coupled fixture models the command transport and still compiles the
+compatibility backup path; separate tests cover the standard generation
+decoder and journal binding. These host results do not qualify physical
+transport timing, power loss or Saturn behavior.
 
 ## Lead 18: retained file-range marker
 
