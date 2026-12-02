@@ -1,6 +1,6 @@
-# Private-to-public port completeness: twelve follow-ups
+# Private-to-public port completeness: thirteen follow-ups
 
-These entries close twelve selected gaps from the private development history.
+These entries close thirteen selected gaps from the private development history.
 The purpose of this ledger is to show what was ported into public `main`,
 including test-only changes. It does not rank findings by whether a current
 hardware failure has been observed. Original SAROO work remains credited to
@@ -18,6 +18,7 @@ commits.
 | 51 | `495794eb` / MCU-FS-006 | [`e5f585e`](https://github.com/papsg/SAROO/commit/e5f585e7d9888ee4b79d90dce37c728f057847d2) | Assert that a completed FAT32 seek prefix survives a later read failure and close, with a source-local inverse control. |
 | 52 | `482d27d8` / SATURN-CD-004 | [`bcca664`](https://github.com/papsg/SAROO/commit/bcca664c50cae56706ea9beeffa90569c8b53550) | Couple the actual menu reader and Kaitei preload to selected MCU GETDEL/DataEnd and FIFO words, with a strict-count inverse control. |
 | 53 | `d30feb38` / SSR-026 | [`ed872c4`](https://github.com/papsg/SAROO/commit/ed872c439a0528f47d15f9adeb7dfe93df2bb922) | Extend the public first-file compiler fixture with mapped attribute/interleave/root layouts and malformed-source refusals. |
+| 54 | `99cc7e7e` / SSR-035 | [`4a75b46`](https://github.com/papsg/SAROO/commit/4a75b4674235343c47bd2b3a0abcd82aee46746f) | Compare the selected SD sector wrapper with an independent transfer/copy event oracle across the historical matrix. |
 | 63 | `e7ed50b6` | [`f863631`](https://github.com/papsg/SAROO/commit/f8636319197f072b6e4dc00643422c27800a60d1) | MCU `%s` formatting scans only bytes that can affect output or right alignment. |
 | 65 | `33b51a8c` | [`ed9dd8e`](https://github.com/papsg/SAROO/commit/ed9dd8e3661f40435d6305bec9698b5d266fa8ee) | CD-player handoff resets nine UBC registers through the existing volatile register definitions. |
 | 66 | `33b51a8c` | [`64f386a`](https://github.com/papsg/SAROO/commit/64f386a1d6c86fa40f5a465bae71c4ec18875fde) | The same handoff zeros the divider control through a volatile 32-bit register definition. |
@@ -213,6 +214,27 @@ ASan/UBSan; the four focused layout/refusal methods pass at O2. Run
 `python3 -B -m unittest discover -s tests -p test_sector_overlay_guard.py -v`.
 This changes tests only. The generated discs are host fixtures, not original
 game images or Saturn playback qualification.
+
+## Lead 54: SD sector event comparison matrix
+
+Paps-g's private SSR-035 fixture (`99cc7e7e`) compared historical and current
+SD sector entry points. The public [selected wrapper](../Firm_MCU/Main/sdio_h7.c)
+already has the intended direct/bounce transfer behavior, but its maintained
+tests covered fewer combinations. The public adaptation extracts that selected
+wrapper and compares it with an independent transfer/copy event oracle; it
+does not import private patch reversal or a historical binary.
+
+The fixture checks 11,020 read/write admission, address, count and failure
+sequences, 48 unaligned bounce progress cases and 18 whole-request refusals.
+It checks command block, extent, buffer, copy order, return code and absence
+of transfer side effects on refusal. Temporary copied-source controls prove
+that a wrong bounce-sector increment and stale-RCA admission both trip the
+new assertions. All five methods pass under ASan/UBSan and at O2; the
+adjacent selected SD payload/copy test also passes. Run
+`python3 -B -m unittest discover -s tests -p test_sd_sector_matrix.py -v`.
+The source extraction changes only the MCU address cast for host modeling.
+This verifies wrapper events, not DMA payloads, card programming status,
+physical removal timing or Saturn behavior. Production code is unchanged.
 
 ## Lead 63: bounded MCU string scan
 
