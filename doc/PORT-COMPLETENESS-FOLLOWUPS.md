@@ -1,6 +1,6 @@
 # Private-to-public port completeness follow-ups
 
-These entries close twenty selected gaps and identify one duplicate from the
+These entries close twenty-one selected gaps and identify one duplicate from the
 private development history.
 The purpose of this ledger is to show what was ported into public `main`,
 including test-only changes. It does not rank findings by whether a current
@@ -13,6 +13,7 @@ commits.
 | --- | --- | --- | --- |
 | 4 | `d5cb72ea` | [`67749e5`](https://github.com/papsg/SAROO/commit/67749e5) | The coupled backup/FatFs fixture checks recovery on the next ordinary request, without a test-only file reopen. |
 | 6 | `74999ab0` | [`f35c6b7`](https://github.com/papsg/SAROO/commit/f35c6b7) | The same coupled fixture carries tagged save commands and replies through actual FatFs failure/retry cases. |
+| 8 | `3c773b0d` | [`6fbe3b5`](https://github.com/papsg/SAROO/commit/6fbe3b5) | Independently inspect complete SJR1 record bytes beyond the C decoder and CRC checks. |
 | 18 | `0b8d2172` | [`5109b25`](https://github.com/papsg/SAROO/commit/5109b252dc2c2ac83f9758bcd442d3c2cb7873a3) | Compile-time admission for the retained file-range marker. |
 | 20 | `b4ba2dbf3` | [`9391405`](https://github.com/papsg/SAROO/commit/9391405fe161f2e50a9f96e99c09f13f66a3fc5a) | The CD file-end test accepts EFLS without requiring PEND. |
 | 48 | `b483124c` / AUD-RES-019 | [`2300cde`](https://github.com/papsg/SAROO/commit/2300cded240641a4239959998865be9a88068072) | Register deferred thread-flag processing at its existing ISR producer, not at every thread creation. |
@@ -93,6 +94,23 @@ The coupled fixture models the command transport and still compiles the
 compatibility backup path; separate tests cover the standard generation
 decoder and journal binding. These host results do not qualify physical
 transport timing, power loss or Saturn behavior.
+
+## Lead 8: independent complete SJR1 wire oracle
+
+Adapted from paps-g's private `3c773b0d`. The selected public journal core
+and its C tests already validate the SJR1 record through the production
+decoder. The public Python oracle checked header metadata and independent CRCs
+but did not inspect the remaining bytes. It now verifies the reserved header
+region, all 485 descriptors across four output modes, distinct and expected
+archive offsets, record lengths, every payload byte and the exact record end.
+These checks read the emitted bytes independently of the C decoder. SJR1 is
+a SAROO journal format defined by [the source contract](../Firm_Saturn/save_journal.h);
+there is no Sega manual rule for its private byte layout.
+
+Run `python3 -B -m unittest discover -s tests -p test_save_journal_core.py -v`:
+all three methods pass under ASan/UBSan. The focused wire method also passes
+at O2 with `SAROO_SAVE_JOURNAL_PROFILE=release`. This ports test-oracle depth,
+not a firmware change or physical power-cut qualification.
 
 ## Lead 18: retained file-range marker
 
