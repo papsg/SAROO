@@ -79,8 +79,9 @@ tag bit is SAROO protocol, not a Sega backup-library requirement.
 The new method covers 14 combinations: both backup devices, three commit or
 delete cases with write and synchronization failures, and MEMS read/write
 recovery after a latched disk error. Before the test transport was adapted,
-all 14 tagged cases failed at its legacy opcode assertion before persistence
-work. With the adaptation, all eight coupled API methods pass under ASan/UBSan
+all 14 tagged cases failed at its legacy opcode assertion before the requested
+failure/retry scenario. With the adaptation, all eight coupled API methods
+pass under ASan/UBSan
 and at O2, including the existing untagged cases. All 19 related disc/save
 methods pass; the four executable acknowledgment methods also pass, while the
 optional RTL method is skipped when Icarus Verilog is unavailable. Run
