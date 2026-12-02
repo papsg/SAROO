@@ -70,9 +70,11 @@ class FirstFileRecipeTests(unittest.TestCase):
     setUp = later.LaterRecipeTests.setUp
     compile = later.LaterRecipeTests.compile
 
-    def source(self, *, attributes=0, unit=0, gap=0, write_block=0):
+    def source(self, *, attributes=0, unit=0, gap=0, root_attributes=0,
+               write_block=0, truncate=False, flags=0):
         data = bytes((i*17+3)&255 for i in range(4098))
-        location = 21+attributes+(gap if attributes and unit else 0)
+        file_lba = max(21, 21+root_attributes)
+        location = file_lba+attributes+(gap if attributes and unit else 0)
         blocks = []
         for i in range(3):
             if i and unit and i % unit == 0:
@@ -95,22 +97,26 @@ class FirstFileRecipeTests(unittest.TestCase):
             return out
 
         root = record(20,2048,b'\0',2)
+        root[1] = root_attributes
         pvd = payloads[16];pvd[:7]=b'\1CD001\1'
         struct.pack_into('<I',pvd,80,len(payloads));struct.pack_into('>I',pvd,84,len(payloads))
         for field,value in [(120,1),(124,1),(128,2048)]:
             struct.pack_into('<H',pvd,field,value);struct.pack_into('>H',pvd,field+2,value)
         pvd[156:156+len(root)]=root
-        first=record(21,len(data),b'FIRST.BIN;1')
+        first=record(file_lba,len(data),b'FIRST.BIN;1',flags)
         first[1],first[26],first[27]=attributes,unit,gap
-        directory=root+record(20,2048,b'\1',2)+first
-        payloads[20][:len(directory)]=directory
+        parent = record(20,2048,b'\1',2)
+        parent[1] = root_attributes
+        directory=root+parent+first
+        payloads[20+root_attributes][:len(directory)]=directory
         for i,block in enumerate(blocks):
             part=data[i*2048:(i+1)*2048];payloads[block][:len(part)]=part
         raws=[]
         for lba,payload in enumerate(payloads):
             raw=bytearray(overlay.sector(lba+150));raw[16:2064]=payload
             raws.append(overlay.canonical(raw))
-        track=self.path/'first.bin';track.write_bytes(b''.join(raws))
+        track=self.path/'first.bin'
+        track.write_bytes(b''.join(raws[:-1] if truncate else raws))
         self.path.joinpath('fixture.cue').write_text('FILE "first.bin" BINARY\nTRACK 01 MODE1/2352\nINDEX 01 00:00:00\n')
         source={'abi':2,'product_id':overlay.PRODUCT.decode().strip(),
                 'disc_id':(overlay.PRODUCT+b'V1.000').decode(),'origin':'Authored first-file fixture',
@@ -142,10 +148,19 @@ class FirstFileRecipeTests(unittest.TestCase):
         self.assertEqual(run.returncode,0,run.stderr)
 
     def test_attributes_and_interleaves_bind_logical_file_offset_and_actual_completion_sector(self):
-        for attributes,unit,gap,expected_blocks in [(1,0,0,[22,23,24]),(0,1,1,[21,23,25]),(2,2,2,[25,26,29])]:
-            with self.subTest(layout=(attributes,unit,gap)), tempfile.TemporaryDirectory(dir=self.fixture.output) as folder:
+        cases = [
+            ({'attributes':1}, [22,23,24]),
+            ({'unit':1,'gap':1}, [21,23,25]),
+            ({'attributes':2,'unit':2,'gap':2}, [25,26,29]),
+            ({'attributes':1,'unit':1,'gap':1}, [23,25,27]),
+            ({'unit':2,'gap':3}, [21,22,26]),
+            ({'unit':2}, [21,22,23]),
+            ({'root_attributes':1}, [22,23,24]),
+        ]
+        for layout,expected_blocks in cases:
+            with self.subTest(layout=layout), tempfile.TemporaryDirectory(dir=self.fixture.output) as folder:
                 self.path=Path(folder)
-                source,raws,data,blocks=self.source(attributes=attributes,unit=unit,gap=gap,write_block=1)
+                source,raws,data,blocks=self.source(**layout,write_block=1)
                 self.assertEqual(blocks,expected_blocks)
                 result,pack=self.compile(source);self.assertEqual(result.returncode,0,result.stderr)
                 value=pack.read_bytes();self.assertEqual(int.from_bytes(value[372:376],'big'),150+blocks[-1])
@@ -156,6 +171,64 @@ class FirstFileRecipeTests(unittest.TestCase):
                 run=subprocess.run([self.fixture.decoder,'stream',pack,self.path/'original',
                                     self.path/'post','150','1'],capture_output=True,text=True,timeout=15)
                 self.assertEqual(run.returncode,0,run.stderr)
+
+    def test_first_read_refuses_truncated_physical_data_and_nonfile_edits(self):
+        layouts = ({}, {'unit':1,'gap':1}, {'attributes':1},
+                   {'attributes':2,'unit':2,'gap':2})
+        for layout in layouts:
+            with self.subTest(truncated=layout), tempfile.TemporaryDirectory(dir=self.fixture.output) as folder:
+                self.path=Path(folder)
+                source,_,_,_=self.source(**layout,truncate=True)
+                result,pack=self.compile(source)
+                self.assertNotEqual(result.returncode,0)
+                self.assertFalse(pack.exists())
+        for layout,bad_block in [({'unit':1,'gap':1},22),({'attributes':1},21)]:
+            with self.subTest(edit=layout), tempfile.TemporaryDirectory(dir=self.fixture.output) as folder:
+                self.path=Path(folder)
+                source,raws,_,_=self.source(**layout)
+                source['writes'][0].update(fad=150+bad_block,
+                                           before=raws[bad_block][118:120].hex())
+                result,pack=self.compile(source)
+                self.assertNotEqual(result.returncode,0)
+                self.assertFalse(pack.exists())
+
+    def test_first_read_refuses_unsupported_units_flags_and_directory_fields(self):
+        for layout in ({'gap':1},{'attributes':1,'unit':2,'gap':1},{'flags':0x80}):
+            with self.subTest(layout=layout), tempfile.TemporaryDirectory(dir=self.fixture.output) as folder:
+                self.path=Path(folder)
+                source,_,_,_=self.source(**layout)
+                result,pack=self.compile(source)
+                self.assertNotEqual(result.returncode,0)
+                self.assertFalse(pack.exists())
+        for name in ('short-volume','volume-endian','block-size','volume-set',
+                     'volume-sequence','root-unit','foreign-file',
+                     'file-volume-endian','file-identifier'):
+            with self.subTest(record=name), tempfile.TemporaryDirectory(dir=self.fixture.output) as folder:
+                self.path=Path(folder)
+                source,raws,_,_=self.source()
+                lba=16 if name in ('short-volume','volume-endian','block-size',
+                                   'volume-set','volume-sequence','root-unit') else 20
+                raw=bytearray(raws[lba])
+                if name=='short-volume':
+                    struct.pack_into('<I',raw,16+80,23);struct.pack_into('>I',raw,16+84,23)
+                elif name=='volume-endian': raw[16+84]^=1
+                elif name in ('block-size','volume-set','volume-sequence'):
+                    field,value={'block-size':(128,1024),'volume-set':(120,2),
+                                 'volume-sequence':(124,2)}[name]
+                    struct.pack_into('<H',raw,16+field,value)
+                    struct.pack_into('>H',raw,16+field+2,value)
+                elif name=='root-unit': raw[16+156+26]=1
+                elif name=='foreign-file':
+                    struct.pack_into('<H',raw,16+68+28,2)
+                    struct.pack_into('>H',raw,16+68+30,2)
+                elif name=='file-volume-endian': raw[16+68+30]^=1
+                else: raw[16+68+32]=255
+                raws[lba]=overlay.canonical(raw)
+                track=self.path/'first.bin';track.write_bytes(b''.join(raws))
+                source['tracks'][0]['sha256']=hashlib.sha256(track.read_bytes()).hexdigest()
+                result,pack=self.compile(source)
+                self.assertNotEqual(result.returncode,0)
+                self.assertFalse(pack.exists())
 
     def test_guard_compilation_refuses_wrong_full_source_and_last_sector_edits(self):
         for bad in ('sha','last','width','ip','endian','volume','multi','gap'):
