@@ -1,6 +1,6 @@
-# Private-to-public port completeness: eleven follow-ups
+# Private-to-public port completeness: twelve follow-ups
 
-These entries close eleven selected gaps from the private development history.
+These entries close twelve selected gaps from the private development history.
 The purpose of this ledger is to show what was ported into public `main`,
 including test-only changes. It does not rank findings by whether a current
 hardware failure has been observed. Original SAROO work remains credited to
@@ -17,6 +17,7 @@ commits.
 | 50 | `8da2769d` / AUD-MCU-029 | [`a5b3324`](https://github.com/papsg/SAROO/commit/a5b3324c2792ab77d27d059d74f6964c9417311f) | Preserve the exFAT short-FAT cross-owner write witness and its valid and guard-disabled controls. |
 | 51 | `495794eb` / MCU-FS-006 | [`e5f585e`](https://github.com/papsg/SAROO/commit/e5f585e7d9888ee4b79d90dce37c728f057847d2) | Assert that a completed FAT32 seek prefix survives a later read failure and close, with a source-local inverse control. |
 | 52 | `482d27d8` / SATURN-CD-004 | [`bcca664`](https://github.com/papsg/SAROO/commit/bcca664c50cae56706ea9beeffa90569c8b53550) | Couple the actual menu reader and Kaitei preload to selected MCU GETDEL/DataEnd and FIFO words, with a strict-count inverse control. |
+| 53 | `d30feb38` / SSR-026 | [`ed872c4`](https://github.com/papsg/SAROO/commit/ed872c439a0528f47d15f9adeb7dfe93df2bb922) | Extend the public first-file compiler fixture with mapped attribute/interleave/root layouts and malformed-source refusals. |
 | 63 | `e7ed50b6` | [`f863631`](https://github.com/papsg/SAROO/commit/f8636319197f072b6e4dc00643422c27800a60d1) | MCU `%s` formatting scans only bytes that can affect output or right alignment. |
 | 65 | `33b51a8c` | [`ed9dd8e`](https://github.com/papsg/SAROO/commit/ed9dd8e3661f40435d6305bec9698b5d266fa8ee) | CD-player handoff resets nine UBC registers through the existing volatile register definitions. |
 | 66 | `33b51a8c` | [`64f386a`](https://github.com/papsg/SAROO/commit/64f386a1d6c86fa40f5a465bae71c4ec18875fde) | The same handoff zeros the divider control through a volatile 32-bit register definition. |
@@ -192,6 +193,26 @@ with `SAROO_MENU_CD_PROFILE=release` at O2, and three adjacent MCU producer-coun
 methods pass under ASan/UBSan. These host checks do not qualify Saturn timing,
 physical FIFO service or game playback. No firmware source or installed image
 changed in this port.
+
+## Lead 53: first-file ISO layout regression depth
+
+Paps-g's private SSR-026 fixture (`d30feb38`) tested more ISO layouts than
+the public Rust first-file compiler's checked-in suite. The selected public
+compiler already maps extended attributes and interleaved file units to
+logical file bytes; this port adds the omitted test inputs. The layout rules
+are in [ECMA-119 second edition §§6.4.3.4–6.4.3.5](https://ecma-international.org/wp-content/uploads/ECMA-119_2nd_edition_december_1987.pdf),
+and directory record fields are in [§§9.1.2, 9.1.7–9.1.8 and 9.1.12](https://ecma-international.org/wp-content/uploads/ECMA-119_2nd_edition_december_1987.pdf).
+
+The public fixture now verifies seven valid physical layouts through the
+compiler and stream decoder, including a root extended-attribute sector,
+different unit/gap combinations, the logical edit offset and the true final
+data sector. It also refuses truncated physical data, writes into an
+attribute or gap sector, unsupported unit/flag combinations and malformed
+volume or directory fields. All 12 overlay-guard methods pass under
+ASan/UBSan; the four focused layout/refusal methods pass at O2. Run
+`python3 -B -m unittest discover -s tests -p test_sector_overlay_guard.py -v`.
+This changes tests only. The generated discs are host fixtures, not original
+game images or Saturn playback qualification.
 
 ## Lead 63: bounded MCU string scan
 
