@@ -1,6 +1,6 @@
 # Private-to-public port completeness follow-ups
 
-These entries close eighteen selected gaps and identify one duplicate from the
+These entries close nineteen selected gaps and identify one duplicate from the
 private development history.
 The purpose of this ledger is to show what was ported into public `main`,
 including test-only changes. It does not rank findings by whether a current
@@ -11,6 +11,7 @@ commits.
 
 | Audit lead | Private source | Public commit | Ported behavior |
 | --- | --- | --- | --- |
+| 4 | `d5cb72ea` | [`67749e5`](https://github.com/papsg/SAROO/commit/67749e5) | The coupled backup/FatFs fixture checks recovery on the next ordinary request, without a test-only file reopen. |
 | 18 | `0b8d2172` | [`5109b25`](https://github.com/papsg/SAROO/commit/5109b252dc2c2ac83f9758bcd442d3c2cb7873a3) | Compile-time admission for the retained file-range marker. |
 | 20 | `b4ba2dbf3` | [`9391405`](https://github.com/papsg/SAROO/commit/9391405fe161f2e50a9f96e99c09f13f66a3fc5a) | The CD file-end test accepts EFLS without requiring PEND. |
 | 48 | `b483124c` / AUD-RES-019 | [`2300cde`](https://github.com/papsg/SAROO/commit/2300cded240641a4239959998865be9a88068072) | Register deferred thread-flag processing at its existing ISR producer, not at every thread creation. |
@@ -30,6 +31,36 @@ commits.
 | 65 | `33b51a8c` | [`ed9dd8e`](https://github.com/papsg/SAROO/commit/ed9dd8e3661f40435d6305bec9698b5d266fa8ee) | CD-player handoff resets nine UBC registers through the existing volatile register definitions. |
 | 66 | `33b51a8c` | [`64f386a`](https://github.com/papsg/SAROO/commit/64f386a1d6c86fa40f5a465bae71c4ec18875fde) | The same handoff zeros the divider control through a volatile 32-bit register definition. |
 | 67 | `807567a7` / SSR-095 | [`be522ba`](https://github.com/papsg/SAROO/commit/be522ba87333cd1f758db79688baae08fe1cbe54), [`32986bf`](https://github.com/papsg/SAROO/commit/32986bf5b57812c65e938089314f89a4f0dfba79) | Failed-close retry and the combined startup/disc/save regression are ported. |
+
+## Lead 4: ordinary backup request recovers a latched MEMS file
+
+Adapted from paps-g's private `d5cb72ea` test change. The public MCU already
+has the file reopen and archive identity check. Its old coupled API test
+instead reopened the file directly in the harness after an injected disk
+error, leaving that ordinary request path untested. The fixture now writes
+only the two `SaroMems` signature words in canonical archive byte order when
+crossing from the host's Saturn API representation to MCU storage. It converts
+those words back after a file reload; the rest of the backup structures keep
+the existing host representation. A failed header write restores the menu's
+pending header bytes.
+
+The updated test injects both a read error and a write error, then requires
+the next ordinary backup call to recover while retaining the pending payload
+and neighboring save. It makes no direct file close/open call. The [Sega Backup
+Library §§2.1–2.3](https://antime.kapsi.fi/sega/files/ST-162-R1-092994.pdf)
+describes the game-facing backup calls; `SaroMems` byte order and this host
+transport seam are SAROO-specific, not Sega requirements.
+
+Run `python3 -B -m unittest discover -s tests -p test_mcu_save_api.py -v` and
+repeat with `SAROO_FIRMWARE_SAVE_PROFILE=release`. All seven coupled methods
+pass in both ASan/UBSan and optimized O2 profiles. All 19 related disc/save
+session methods pass under ASan/UBSan. In an ignored build copy, suppressing
+the bridge makes both injected cases fail; separately changing the extracted
+MCU `save_ready` to refuse a latched disk error makes the write case fail at
+the next ordinary write and the read case at the next ordinary read. This
+checks that the new assertion depends on automatic recovery. It is a host
+test, not a physical Saturn or power-loss qualification. Tagged command
+coverage remains a separate lead 6.
 
 ## Lead 18: retained file-range marker
 
