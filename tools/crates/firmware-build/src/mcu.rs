@@ -24,6 +24,64 @@ unsafe extern "C" {
 
 // Keep the complete application together for cross-file size decisions.
 const LTO_FLAGS: [&str; 2] = ["-flto=4", "-flto-partition=one"];
+// These empty vendor timeout events cost list walks in the normal GNU App.
+// Keep the gates local to this profile; the MDK project is not reconfigured.
+const RTX_TIMEOUT_GATES: [&str; 6] = [
+    "-DEVR_RTX_EVENT_FLAGS_WAIT_TIMEOUT_DISABLE",
+    "-DEVR_RTX_MUTEX_ACQUIRE_TIMEOUT_DISABLE",
+    "-DEVR_RTX_SEMAPHORE_ACQUIRE_TIMEOUT_DISABLE",
+    "-DEVR_RTX_MEMORY_POOL_ALLOC_TIMEOUT_DISABLE",
+    "-DEVR_RTX_MESSAGE_QUEUE_GET_TIMEOUT_DISABLE",
+    "-DEVR_RTX_MESSAGE_QUEUE_PUT_TIMEOUT_DISABLE",
+];
+const RTX_TIMEOUT_HOOKS: [&str; 6] = [
+    "EvrRtxEventFlagsWaitTimeout",
+    "EvrRtxMutexAcquireTimeout",
+    "EvrRtxSemaphoreAcquireTimeout",
+    "EvrRtxMemoryPoolAllocTimeout",
+    "EvrRtxMessageQueueGetTimeout",
+    "EvrRtxMessageQueuePutTimeout",
+];
+
+fn check_rtx_timeout_symbols(text: &str) -> Result<()> {
+    let mut tick_provider = false;
+    for line in text.lines() {
+        let fields: Vec<_> = line.split_whitespace().collect();
+        if fields.is_empty() {
+            continue;
+        }
+        if fields.len() == 1 && fields[0].ends_with(':') {
+            continue;
+        }
+        if fields.len() != 3 {
+            return fail("Incomplete RTX prelink symbol inspection");
+        }
+        let symbol = fields[2];
+        tick_provider |= symbol == "osRtxTick_Handler";
+        if RTX_TIMEOUT_HOOKS.contains(&symbol) {
+            return fail(&format!(
+                "Configured RTX timeout hook would be omitted: {symbol}"
+            ));
+        }
+    }
+    if !tick_provider {
+        return fail("RTX tick provider missing from prelink symbol inspection");
+    }
+    Ok(())
+}
+
+fn check_rtx_timeout_overrides(bin: &Path, objects: &[PathBuf], out: &Path) -> Result<()> {
+    // gcc-nm loads GCC's LTO plugin. Plain nm can silently miss slim-LTO hooks.
+    let result = Command::new(bin.join("arm-none-eabi-gcc-nm"))
+        .args(["-g", "--defined-only"])
+        .args(objects)
+        .output()?;
+    if !result.status.success() || !result.stderr.is_empty() {
+        return fail("RTX prelink symbol inspection failed or was incomplete");
+    }
+    fs::write(out.join("rtx-timeout-symbols.txt"), &result.stdout)?;
+    check_rtx_timeout_symbols(&String::from_utf8(result.stdout)?)
+}
 
 pub(super) fn copy_file(from: &Path, to: &Path, key: String, hashes: &mut Inputs) -> Result<()> {
     if !from.symlink_metadata()?.is_file()
@@ -465,7 +523,7 @@ pub fn build(
     }
     let version = capture(Command::new(&cc).arg("--version"))?;
     let compiler_sha = sha(&fs::read(&cc)?);
-    let flags = [
+    let mut flags = vec![
         "-mcpu=cortex-m7",
         "-mthumb",
         "-mfpu=fpv5-d16",
@@ -480,6 +538,7 @@ pub fn build(
         "-DSTM32H750xx",
         "-DHSE_VALUE=16000000",
     ];
+    flags.extend(RTX_TIMEOUT_GATES);
     let includes = [
         app.join("inc"),
         app.join("FatFS"),
@@ -496,6 +555,32 @@ pub fn build(
     let mut boot_record = Value::Null;
     let deadline = Instant::now() + Duration::from_secs(300);
     let result = (|| -> Result<Value> {
+        let admission = out.join("rtx-timeout-admission.c");
+        fs::write(&admission, concat!(
+            "#include \"RTE_Components.h\"\n#include \"RTX_Config.h\"\n",
+            "#ifdef RTE_Compiler_EventRecorder\n#error RTX timeout gates require no Event Recorder\n#endif\n",
+            "#ifndef EVR_RTX_EVENT_FLAGS_WAIT_TIMEOUT_DISABLE\n#error Incomplete RTX timeout gates\n#endif\n",
+            "#ifndef EVR_RTX_MUTEX_ACQUIRE_TIMEOUT_DISABLE\n#error Incomplete RTX timeout gates\n#endif\n",
+            "#ifndef EVR_RTX_SEMAPHORE_ACQUIRE_TIMEOUT_DISABLE\n#error Incomplete RTX timeout gates\n#endif\n",
+            "#ifndef EVR_RTX_MEMORY_POOL_ALLOC_TIMEOUT_DISABLE\n#error Incomplete RTX timeout gates\n#endif\n",
+            "#ifndef EVR_RTX_MESSAGE_QUEUE_GET_TIMEOUT_DISABLE\n#error Incomplete RTX timeout gates\n#endif\n",
+            "#ifndef EVR_RTX_MESSAGE_QUEUE_PUT_TIMEOUT_DISABLE\n#error Incomplete RTX timeout gates\n#endif\n",
+        ))?;
+        let mut check = Command::new(&cc);
+        check
+            .args(
+                flags
+                    .iter()
+                    .copied()
+                    .filter(|flag| *flag != "-fstack-usage"),
+            )
+            .args(["-std=gnu11", "-fsyntax-only", "-include"])
+            .arg(out.join("mdk-irq.h"));
+        for include in &includes {
+            check.arg("-I").arg(include);
+        }
+        check.arg(&admission);
+        execute(&mut check, &out, &mut rows, deadline)?;
         for (index, source) in sources.iter().enumerate() {
             for conditional_boot in [false, true] {
                 if conditional_boot && (!boot_object || source != &app.join("Main/main.c")) {
@@ -507,7 +592,7 @@ pub fn build(
                     source.file_stem().unwrap().to_string_lossy()
                 ));
                 let mut command = Command::new(&cc);
-                command.args(flags).env("SOURCE_DATE_EPOCH", "1765029659");
+                command.args(&flags).env("SOURCE_DATE_EPOCH", "1765029659");
                 command
                     .arg(format!("-ffile-prefix-map={}=.", out.display()))
                     .arg(format!("-fdebug-prefix-map={}=.", out.display()));
@@ -559,13 +644,14 @@ pub fn build(
                 }
             }
         }
+        check_rtx_timeout_overrides(&bin, &objects, &out)?;
         let elf = out.join("qualification.elf");
         let mut command = Command::new(&cc);
         if lto {
             command.args(LTO_FLAGS);
         }
         command
-            .args(flags)
+            .args(&flags)
             .args([
                 "-nostartfiles",
                 "--specs=nano.specs",
@@ -728,6 +814,71 @@ pub fn build(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn timeout_symbol_scan_requires_the_tick_owner_and_complete_rows() {
+        assert!(check_rtx_timeout_symbols("00000000 T osRtxTick_Handler\n").is_ok());
+        assert!(check_rtx_timeout_symbols("00000000 W EvrRtxMutexAcquireTimeout\n").is_err());
+        assert!(check_rtx_timeout_symbols("plugin needed\n").is_err());
+        assert!(check_rtx_timeout_symbols("").is_err());
+    }
+
+    #[test]
+    fn timeout_guard_sees_strong_and_weak_lto_hooks_before_link() {
+        let Some(toolchain) = std::env::var_os("SAROO_ARM_TOOLCHAIN") else {
+            return;
+        };
+        let bin = PathBuf::from(toolchain).join("bin");
+        let scratch = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tests/build");
+        fs::create_dir_all(&scratch).unwrap();
+        let scratch = scratch.canonicalize().unwrap();
+        let directory = scratch.join(format!(
+            "saroo-timeout-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir(&directory).unwrap();
+        let compile = |name: &str, body: &str| {
+            let source = directory.join(format!("{name}.c"));
+            let object = directory.join(format!("{name}.o"));
+            fs::write(&source, body).unwrap();
+            let output = Command::new(bin.join("arm-none-eabi-gcc"))
+                .args(["-flto", "-c"])
+                .arg(&source)
+                .arg("-o")
+                .arg(&object)
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success(),
+                "{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            object
+        };
+        let ordinary = compile(
+            "ordinary",
+            "void osRtxTick_Handler(void) {}\nvoid ordinary(void) {}\n",
+        );
+        check_rtx_timeout_overrides(&bin, &[ordinary], &directory).unwrap();
+        for (index, hook) in RTX_TIMEOUT_HOOKS.iter().enumerate() {
+            for weak in [false, true] {
+                let body = format!(
+                    "void osRtxTick_Handler(void) {{}}\n{}void {hook}(void) {{}}\n",
+                    if weak { "__attribute__((weak)) " } else { "" }
+                );
+                let object = compile(&format!("hook-{index}-{weak}"), &body);
+                let error = check_rtx_timeout_overrides(&bin, &[object], &directory)
+                    .unwrap_err()
+                    .to_string();
+                assert!(error.contains(hook), "{error}");
+            }
+        }
+        fs::remove_dir_all(directory).unwrap();
+    }
 
     #[test]
     fn optional_boot_object_is_explicit_and_repeated_options_refuse() {

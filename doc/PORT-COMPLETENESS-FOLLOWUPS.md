@@ -1,6 +1,6 @@
-# Private-to-public port completeness: seven follow-ups
+# Private-to-public port completeness: eight follow-ups
 
-These entries close seven selected gaps from the private development history.
+These entries close eight selected gaps from the private development history.
 The purpose of this ledger is to show what was ported into public `main`,
 including test-only changes. It does not rank findings by whether a current
 hardware failure has been observed. Original SAROO work remains credited to
@@ -10,9 +10,10 @@ commits.
 
 | Audit lead | Private source | Public commit | Ported behavior |
 | --- | --- | --- | --- |
-| 18 | `0b8d2172` | This commit | Compile-time admission for the retained file-range marker. |
+| 18 | `0b8d2172` | [`5109b25`](https://github.com/papsg/SAROO/commit/5109b252dc2c2ac83f9758bcd442d3c2cb7873a3) | Compile-time admission for the retained file-range marker. |
 | 20 | `b4ba2dbf3` | [`9391405`](https://github.com/papsg/SAROO/commit/9391405fe161f2e50a9f96e99c09f13f66a3fc5a) | The CD file-end test accepts EFLS without requiring PEND. |
-| 48 | `b483124c` / AUD-RES-019 | This commit | Register deferred thread-flag processing at its existing ISR producer, not at every thread creation. |
+| 48 | `b483124c` / AUD-RES-019 | [`2300cde`](https://github.com/papsg/SAROO/commit/2300cded240641a4239959998865be9a88068072) | Register deferred thread-flag processing at its existing ISR producer, not at every thread creation. |
+| 49 | `b483124c` / AUD-RES-023 | This commit | Gate six empty RTX timeout events in the GNU App, with recorder and custom-hook refusal. |
 | 63 | `e7ed50b6` | [`f863631`](https://github.com/papsg/SAROO/commit/f8636319197f072b6e4dc00643422c27800a60d1) | MCU `%s` formatting scans only bytes that can affect output or right alignment. |
 | 65 | `33b51a8c` | [`ed9dd8e`](https://github.com/papsg/SAROO/commit/ed9dd8e3661f40435d6305bec9698b5d266fa8ee) | CD-player handoff resets nine UBC registers through the existing volatile register definitions. |
 | 66 | `33b51a8c` | [`64f386a`](https://github.com/papsg/SAROO/commit/64f386a1d6c86fa40f5a465bae71c4ec18875fde) | The same handoff zeros the divider control through a volatile 32-bit register definition. |
@@ -67,6 +68,42 @@ The GNU App load falls 60,276→60,148 bytes, with static DTCM unchanged at
 50,392 bytes. `osRtxThreadPostProcess` is absent from the normal link, while
 it remains available in the QEMU contract that calls the API. The original
 MDK build and Saturn behavior were not exercised here.
+
+## Lead 49: RTX empty timeout events
+
+Paps-g's private AUD-RES-023 build policy (`b483124c`) selects six existing
+per-event gates in the normal GNU App: event-flags wait, mutex acquire,
+semaphore acquire, memory-pool allocation, message-queue get and message-queue
+put timeouts. In this selected profile the hooks are the weak empty functions
+from Arm's [CMSIS-RTX 5.5.1 event provider](https://github.com/ARM-software/CMSIS_5/blob/b5f0603d6a584d1724d952fd8b0737458b90d62b/CMSIS/RTOS2/RTX/Source/rtx_evr.c).
+The gates eliminate argument-preparation and predecessor-list walks whose
+results were discarded. The remaining timeout, delay and waiter behavior is
+retained. Other RTX events, fault reporting and the MDK event configuration
+remain unchanged.
+
+The GNU builder preprocesses its actual staged RTE/config headers and refuses
+Event Recorder or a missing gate. Its LTO-aware `gcc-nm` scan covers every
+selected object before link and refuses any definition of the six omitted
+hooks, whether strong or weak. The selected configuration passed; command-line
+and header-enabled recorder controls and all six missing-gate controls failed
+as intended. The prelink test compiled 12 strong/weak LTO hooks and confirmed
+that each was refused; an unrelated symbol was accepted.
+
+The source-connected host fixture compiles the actual selected RTX list,
+timeout and tick functions with gates on, gates off and custom hooks active.
+Six methods pass under ASan/UBSan: 1,074 timeout/waiter cases per configuration,
+plus disabled and enabled round-robin controls. Completion/result traces match
+across the three configurations, and custom hooks see their attached owners.
+The existing four RTX startup/tick profile methods also pass. The GNU App
+load falls 60,148→60,060 bytes (88 saved), with 5,476 ITCM bytes free and
+50,392 static DTCM bytes unchanged. The linked tick handler falls from 208 to
+100 bytes. Historical private and pinned-public savings differ
+because their surrounding firmware is different. These are build and host
+results, not a measured interrupt-latency gain or Saturn qualification.
+Scoped Clippy for the firmware-build binary passes. The repository-wide
+all-targets warning gate still stops in the existing `cpufeatures_contract`
+test's deprecated `u8::max_value` macro expansion; this port does not alter
+that unrelated test.
 
 ## Lead 63: bounded MCU string scan
 

@@ -252,6 +252,29 @@ append `--no-lto` after the RTX argument. The receipt records the selected
 partition policy and collects the linked partition's stack report. The
 original MDK project does not use these GNU flags.
 
+The GNU App profile also selects six existing RTX timeout-event disable gates
+for empty logging hooks. Before compilation it refuses an Event Recorder
+configuration or a missing gate. Before linking it uses LTO-aware
+`arm-none-eabi-gcc-nm` on every selected object and refuses any strong or weak
+definition of an omitted timeout hook. The prelink scan is required because
+the final link can discard an override before it becomes visible in the ELF.
+The MDK project retains its own event configuration. This ports paps-g's
+private AUD-RES-023 build policy (`b483124c`), using Arm's pinned
+[CMSIS-RTX 5.5.1 source](https://github.com/ARM-software/CMSIS_5/tree/b5f0603d6a584d1724d952fd8b0737458b90d62b/CMSIS/RTOS2/RTX/Source).
+For the source-connected host comparison, set `SAROO_RTX_SDK` to the pinned
+`CMSIS/RTOS2` directory and run:
+
+```sh
+python3 -B -m unittest discover -s tests -p test_rtx_timeouts.py -v
+```
+
+To exercise the prelink guard with strong and weak LTO objects, set
+`SAROO_ARM_TOOLCHAIN` to a complete Arm GNU root and run:
+
+```sh
+cargo test --locked --manifest-path tools/Cargo.toml -p firmware-build timeout_
+```
+
 Adapted from paps-g `2aaf465c` (AUD-RES-028); see the [GCC 14.3
 optimization options](https://gcc.gnu.org/onlinedocs/gcc-14.3.0/gcc/Optimize-Options.html#index-flto-partition)
 for `-flto` and `-flto-partition=one`. With the same FAT32-only inputs and
