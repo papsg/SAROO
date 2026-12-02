@@ -97,6 +97,26 @@ test('damaged inputs are rejected without reformatting; independent healthy slot
   }
 });
 
+// Adapted from paps-g's private SSR-102 regression (0dce8f0c).
+test('MEMS compares every stored name byte, including padding after NUL', async () => {
+  for (const size of [0, 961]) {
+    const source = await fixture(`mems-${size}-0.bin`), directory = 1024 + 447 * 16, header = 8 * 1024;
+    for (let nul = 1; nul <= 10; nul++) {
+      const original = source.slice(), field = name('ABCDEFGHIJK'); field[nul] = 0;
+      original.set(field, directory); original.set(field, header);
+      const accepted = await SaveArchive.open(new Blob([original]));
+      assert.deepEqual(accepted.metadata(0, 0).rawFilename, field);
+      assert.deepEqual(await bytes(accepted), original);
+      if (nul < 10) {
+        const divergent = original.slice(); divergent[header + nul + 1] ^= 1;
+        const blob = new Blob([divergent]);
+        await assert.rejects(SaveArchive.open(blob), /filename and directory identity/);
+        assert.deepEqual(new Uint8Array(await blob.arrayBuffer()), divergent);
+      }
+    }
+  }
+});
+
 test('outer archive extents, missing slots and read ranges are enforced', async () => {
   const archive = await open('saroo-empty.bin'), input = await bytes(archive);
   for (const size of [0, 32767, 65535, input.length - 1]) await assert.rejects(SaveArchive.open(new Blob([input.subarray(0, size)])));
