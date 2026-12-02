@@ -56,19 +56,20 @@ class FatFsSeekTests(unittest.TestCase):
     def tearDownClass(cls):
         (cls.target / 'results.json').write_text(json.dumps(cls.results, indent=2)+'\n')
 
-    def invoke(self, mode, value=0):
+    def invoke(self, mode, value=0, binary=None):
         size_mib = {'seek': 8192, 'metadata-fat12': 1, 'metadata-fat16': 16,
                     'readonly-fat12': 1, 'readonly-fat16': 16}.get(mode, 64)
         with tempfile.TemporaryDirectory(dir=self.target) as tmp:
             card = Path(tmp) / 'card.img'
             with card.open('wb') as file: file.truncate(size_mib * 1024**2)
             if mode == 'seek': self.assertLess(card.stat().st_blocks*512, 1024**2, 'Wide fixture requires sparse host files')
-            result = subprocess.run([str(self.binary), str(card), mode, str(value)], capture_output=True,
+            result = subprocess.run([str(binary or self.binary), str(card), mode, str(value)], capture_output=True,
                 timeout=90, env={**os.environ, 'UBSAN_OPTIONS': 'halt_on_error=1', 'ASAN_OPTIONS': 'detect_leaks=0'})
             physical = card.stat().st_blocks*512
         self.results.append(dict(mode=mode, value=value, returncode=result.returncode, physical_bytes=physical,
             stdout=result.stdout.decode(errors='replace'), stderr=result.stderr.decode(errors='replace')))
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        return result
 
     def test_cluster_comparison_matches_division_at_64_bit_boundaries(self): self.invoke('math')
     def test_actual_seek_read_write_preserves_wide_offsets_and_neighbors(self): self.invoke('seek')
@@ -105,6 +106,36 @@ class FatFsSeekTests(unittest.TestCase):
     def test_mount_exfat_extent_and_minimum_fat_length(self):
         for value in range(5):
             with self.subTest(value=value): self.invoke('mount-exfat-extent', value)
+
+    def test_exfat_short_fat_overlap_preserves_neighbor(self):
+        # Adapted from paps-g 8da2769d. Exercise both a sound volume and the
+        # contradictory layout on the selected FatFs source.
+        self.invoke('exfat-overlap-write', 2)
+        self.invoke('exfat-overlap-write', 0)
+
+        # A source-local inverse control removes only the two geometry guards
+        # that stop this historical overlap. It never edits production source.
+        source = (self.target / 'FatFS/ff.c').read_bytes()
+        for guard in (b'fs->fsize < (nclst + 1) / (SS(fs) / 4) + 1',
+                      b'fs->fsize > heap_offset - fat_offset'):
+            self.assertEqual(source.count(guard), 1)
+            source = source.replace(guard, b'0', 1)
+        old_source = self.target / 'ff-without-geometry-guards.c'
+        old_source.write_bytes(source)
+        old_binary = self.target / 'fatfs-seek-without-geometry-guards'
+        flags = ['-O2'] if os.environ.get('SAROO_FIRMWARE_SAVE_PROFILE') == 'release' else [
+            '-O1', '-fsanitize=address,undefined', '-fno-omit-frame-pointer']
+        command = [os.environ.get('CC', 'cc'), '-std=gnu11', '-g', *flags,
+                   '-DSAROO_FAT32_ONLY=0', '-pthread', '-I', str(self.target),
+                   '-I', str(self.target / 'FatFS'), str(self.target / 'fatfs_seek.c'),
+                   str(old_source), str(self.target / 'FatFS/ffunicode.c'),
+                   '-o', str(old_binary)]
+        result = subprocess.run(command, capture_output=True, timeout=60)
+        (self.target / 'inverse-compile.log').write_bytes(result.stdout + result.stderr)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.results.append(dict(control='guard-disabled source',
+            source_sha256=hashlib.sha256(source).hexdigest(), command=command))
+        self.invoke('exfat-overlap-write', 1, old_binary)
 
     def test_exfat_bitmap_rejects_missing_backing_before_allocation(self):
         for kind in ('short-chain', 'short-length', 'over-length', 'fragmented',

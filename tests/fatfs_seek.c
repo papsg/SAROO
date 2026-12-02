@@ -1057,6 +1057,108 @@ static void exfat_mount_extent(unsigned which)
     assert(!f_mount(NULL, "0:", 0));
 }
 
+/* Adapted from paps-g 8da2769d. The malformed FAT's second sector aliases
+ * NEIGHBOR.BIN's declared data sector. A fragmented TARGET.BIN write would
+ * overwrite that neighbor if mount published the contradictory geometry. */
+static void exfat_overlap_write(unsigned mode)
+{
+    assert(mode <= 2); /* guarded, guard-disabled inverse, valid control */
+    format_volume(FM_EXFAT, 1, 512);
+    FATFS fs;
+    FIL file;
+    UINT count;
+    BYTE neighbor[512] = {0}, payload[1025];
+    memset(payload, 0xa6, sizeof payload);
+    assert(f_mount(&fs, "0:", 1) == FR_OK && fs.fs_type == FS_EXFAT && fs.csize == 1);
+    create_file("/NEIGHBOR.BIN", neighbor, sizeof neighbor);
+    create_file("/TARGET.BIN", neighbor, 0);
+    assert(f_open(&file, "/NEIGHBOR.BIN", FA_READ) == FR_OK);
+    unsigned entry = file.obj.c_ofs;
+    assert(f_close(&file) == FR_OK);
+
+    if (mode == 2) {
+        assert(f_open(&file, "/TARGET.BIN", FA_WRITE) == FR_OK);
+        assert(f_write(&file, payload, sizeof payload, &count) == FR_OK && count == sizeof payload);
+        assert(f_close(&file) == FR_OK && f_mount(NULL, "0:", 0) == FR_OK);
+        assert(f_mount(&fs, "0:", 1) == FR_OK);
+        verify_file("/TARGET.BIN", payload, sizeof payload);
+        verify_file("/NEIGHBOR.BIN", neighbor, sizeof neighbor);
+        assert(f_mount(NULL, "0:", 0) == FR_OK);
+        printf("exFAT overlap valid control: target=%u neighbor=unchanged\n", count);
+        return;
+    }
+
+    LBA_t fat = fs.fatbase, old_data = fs.database, new_data = fat + 1;
+    DWORD root = fs.dirbase;
+    assert(root >= 2 && old_data + 8192 <= sectors && new_data + 8192 <= sectors);
+    assert(entry + 64 <= sizeof neighbor);
+    assert(f_mount(NULL, "0:", 0) == FR_OK);
+
+    BYTE *heap = malloc(8192u * 512u);
+    assert(heap);
+    assert(disk_read(0, heap, old_data, 8192) == RES_OK);
+    assert(disk_write(0, heap, new_data, 8192) == RES_OK);
+    free(heap);
+
+    LBA_t root_sector = new_data + root - 2;
+    BYTE directory[512];
+    assert(disk_read(0, directory, root_sector, 1) == RES_OK);
+    assert(directory[entry] == 0x85);
+    unsigned bitmap_entry = 0;
+    while (bitmap_entry < sizeof directory && directory[bitmap_entry] != 0x81)
+        bitmap_entry += 32;
+    assert(bitmap_entry + 32 <= sizeof directory);
+    store_little(directory + bitmap_entry + 20, 2, 4);
+    store_little(directory + bitmap_entry + 24, 1024, 8);
+    store_little(directory + entry + 52, 33, 4);
+    exfat_entry_checksum(directory + entry, sizeof directory - entry);
+    assert(disk_write(0, directory, root_sector, 1) == RES_OK);
+
+    BYTE bitmap[512];
+    memset(bitmap, 0xff, sizeof bitmap); /* Occupy clusters 2 through 4097. */
+    assert(disk_write(0, bitmap, new_data, 1) == RES_OK);
+    assert(disk_read(0, bitmap, new_data + 1, 1) == RES_OK);
+    bitmap[0] |= 2; /* Reserve cluster 4099 between two allocations. */
+    assert(disk_write(0, bitmap, new_data + 1, 1) == RES_OK);
+    for (LBA_t base = 0; base <= 12; base += 12) {
+        BYTE boot[12 * 512];
+        assert(disk_read(0, boot, base, 11) == RES_OK);
+        store_little(boot + 84, 1, 4);
+        store_little(boot + 88, new_data, 4);
+        store_little(boot + 92, 8192, 4);
+        write_exfat_boot(boot, base);
+    }
+
+    LBA_t neighbor_sector = new_data + 33 - 2;
+    BYTE before[512], after[512];
+    assert(neighbor_sector == fat + 4098 / 128);
+    assert(disk_read(0, before, neighbor_sector, 1) == RES_OK);
+    reads = writes = 0;
+    FRESULT mounted = f_mount(&fs, "0:", 1);
+    unsigned mount_reads = reads;
+    if (mode == 1) {
+        assert(mounted == FR_OK && fs.fs_type == FS_EXFAT);
+        assert(f_open(&file, "/TARGET.BIN", FA_WRITE) == FR_OK);
+        assert(f_write(&file, payload, sizeof payload, &count) == FR_OK && count == sizeof payload);
+        assert(f_close(&file) == FR_OK);
+    } else {
+        assert(mounted == FR_NO_FILESYSTEM && !fs.fs_type);
+        assert(mount_reads == 13 && !writes);
+    }
+    assert(disk_read(0, after, neighbor_sector, 1) == RES_OK);
+    unsigned changed = 0;
+    for (unsigned i = 0; i < sizeof before; ++i)
+        changed += before[i] != after[i];
+    fprintf(stderr, "overlap mode=%u fat=%llu old_data=%llu new_data=%llu root=%lu mount=%u reads=%u writes=%u changed=%u\n",
+            mode, (unsigned long long)fat, (unsigned long long)old_data,
+            (unsigned long long)new_data, (unsigned long)root, mounted,
+            mount_reads, writes, changed);
+    assert((mode == 1 && writes && changed) || (mode == 0 && !writes && !changed));
+    assert(f_mount(NULL, "0:", 0) == FR_OK);
+    printf("exFAT overlap mode=%u mount=%u mount_reads=%u writes=%u neighbor_changed=%u\n",
+           mode, mounted, mount_reads, writes, changed);
+}
+
 #endif
 
 /* Adapted from paps-g b483124c. Change only the on-disk size of an
@@ -1257,6 +1359,8 @@ int main(int argc,char **argv)
 #if FF_FS_EXFAT
     } else if (!strcmp(argv[2], "mount-exfat-extent")) {
         exfat_mount_extent((unsigned)value);
+    } else if (!strcmp(argv[2], "exfat-overlap-write")) {
+        exfat_overlap_write((unsigned)value);
     } else if (!strncmp(argv[2], "bitmap-", 7)) {
         bitmap_case(argv[2] + 7, (unsigned)value);
 #endif
