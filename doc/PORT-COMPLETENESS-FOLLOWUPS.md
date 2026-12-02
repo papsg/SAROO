@@ -1,6 +1,6 @@
-# Private-to-public port completeness: fourteen follow-ups
+# Private-to-public port completeness: fifteen follow-ups
 
-These entries close fourteen selected gaps from the private development history.
+These entries close fifteen selected gaps from the private development history.
 The purpose of this ledger is to show what was ported into public `main`,
 including test-only changes. It does not rank findings by whether a current
 hardware failure has been observed. Original SAROO work remains credited to
@@ -20,6 +20,7 @@ commits.
 | 53 | `d30feb38` / SSR-026 | [`ed872c4`](https://github.com/papsg/SAROO/commit/ed872c439a0528f47d15f9adeb7dfe93df2bb922) | Extend the public first-file compiler fixture with mapped attribute/interleave/root layouts and malformed-source refusals. |
 | 54 | `99cc7e7e` / SSR-035 | [`4a75b46`](https://github.com/papsg/SAROO/commit/4a75b4674235343c47bd2b3a0abcd82aee46746f) | Compare the selected SD sector wrapper with an independent transfer/copy event oracle across the historical matrix. |
 | 55 | `7b490a72` / SSR-036 | [`44a424f`](https://github.com/papsg/SAROO/commit/44a424f) | Exercise the selected full CD worker and command handoff against fragmented FAT32, including an old-phase inverse control. |
+| 56 | `0dce8f0c` / SSR-102 | [`c0a94a2`](https://github.com/papsg/SAROO/commit/c0a94a2) | Sweep every early-NUL position in the browser MEMS name identity test, with equal-padding and divergent-padding cases. |
 | 63 | `e7ed50b6` | [`f863631`](https://github.com/papsg/SAROO/commit/f8636319197f072b6e4dc00643422c27800a60d1) | MCU `%s` formatting scans only bytes that can affect output or right alignment. |
 | 65 | `33b51a8c` | [`ed9dd8e`](https://github.com/papsg/SAROO/commit/ed9dd8e3661f40435d6305bec9698b5d266fa8ee) | CD-player handoff resets nine UBC registers through the existing volatile register definitions. |
 | 66 | `33b51a8c` | [`64f386a`](https://github.com/papsg/SAROO/commit/64f386a1d6c86fa40f5a465bae71c4ec18875fde) | The same handoff zeros the divider control through a volatile 32-bit register definition. |
@@ -264,6 +265,25 @@ Both methods pass under ASan/UBSan and at O2; all nineteen adjacent CD play
 continuity methods pass under ASan/UBSan. The 100 Hz clock and FAT completion
 times are authored host boundaries, not measured card or RTOS latency. This
 port changes tests only and does not qualify Saturn playback.
+
+## Lead 56: complete browser MEMS name identity matrix
+
+The browser codec already compares all eleven stored name bytes. This ports
+paps-g's omitted private SSR-102 matrix (`0dce8f0c`) into the public Node
+suite. For each early-NUL position 1–10 and for zero-byte and 961-byte saves,
+matching fields reopen and export byte-identically. For positions 1–9, a
+one-byte mismatch after NUL rejects the whole archive while preserving the
+input Blob. That is 20 accepted and 18 rejected cases.
+
+The [Sega System Library User's Guide, Backup Library §2.1, printed p. 42
+(PDF p. 47)](https://antime.kapsi.fi/sega/files/ST-162-R1-092994.pdf#page=47)
+describes the eleven-character public backup name. It does not
+define private MEMS padding. The exact stored-field rule comes from SAROO's
+menu validator and its archive admission contract. Run
+`python3 -B -m unittest discover -s tests -p test_web_save.py -v`:
+all five public methods pass, including all 24 Node codec subtests and native
+interchange. This is a test-only port, not an interactive browser or Saturn
+test.
 
 ## Lead 63: bounded MCU string scan
 
