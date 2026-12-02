@@ -2,6 +2,7 @@
 import hashlib
 import os
 from pathlib import Path
+import re
 import struct
 import subprocess
 import unittest
@@ -14,6 +15,11 @@ UNIT = 65536
 
 
 class SaveSlotTests(NativeSaveTest):
+    def listed_blocks(self, output):
+        matches = re.findall(rb'(?m)^\s*Save_0\s*:.*\bblock=(\d+)\s*$', output)
+        self.assertEqual(len(matches), 1, output)
+        return int(matches[0])
+
     def invoke(self, directory, *args, timeout=3):
         result = subprocess.run([str(self.binary), 'archive.bin', *map(str, args)],
                                 cwd=directory, capture_output=True, timeout=timeout,
@@ -57,7 +63,9 @@ class SaveSlotTests(NativeSaveTest):
             self.assertEqual((directory / 'MAXIMUM0001.SRO').read_bytes()[64:], maximum)
 
     def test_listing_uses_selected_slot_geometry_in_mixed_archives(self):
-        for size in (0, 1, 28, 29, 86, 87, 128, 992, 29550):
+        # Extend paps-g's SSR-045 listing matrix (32afb69a) with an oracle
+        # from stored allocation bits, independent of the CLI's cost formula.
+        for size in (0, 1, 28, 29, 86, 87, 128, 129, 992, 29550):
             with self.subTest(size=size), self.case() as temp:
                 directory = Path(temp)
                 payload = bytes((i * 13 + 7) % 251 for i in range(size))
@@ -72,11 +80,34 @@ class SaveSlotTests(NativeSaveTest):
                                        (2, 1 + (size + 127) // 128)):
                     result = self.invoke(directory, '-t', slot)
                     self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-                    self.assertIn(f'block={expected}'.encode(), result.stdout)
+                    base = slot * UNIT
+                    allocated = sum(byte.bit_count() for byte in mixed[base + 64:base + 128])
+                    self.assertEqual(allocated - (2 if slot == 1 else 1), expected)
+                    self.assertEqual(struct.unpack_from('>H', mixed, base + 14)[0],
+                                     512 - allocated)
+                    self.assertEqual(self.listed_blocks(result.stdout), allocated - (2 if slot == 1 else 1))
                     self.assertEqual(self.invoke(directory, '-t', slot, '-s', 0).returncode, 0)
                     filename = 'NATIVE00001.SRO' if slot == 1 else 'LEGACY00001.SRO'
                     self.assertEqual((directory / filename).read_bytes()[64:], payload)
                 self.assertEqual(archive.read_bytes(), mixed)
+
+    def test_legacy_listing_full_capacity_matches_bitmap_and_export(self):
+        with self.case() as temp:
+            directory = Path(temp)
+            payload = bytes((i * 13 + 7) % 251 for i in range(65280))
+            original, _ = slot_fixture([(b'LEGACY00001', payload)])
+            archive = directory / 'archive.bin'
+            archive.write_bytes(original)
+            allocated = sum(byte.bit_count() for byte in original[UNIT + 64:UNIT + 128])
+            self.assertEqual(allocated, 512)
+            self.assertEqual(struct.unpack_from('>H', original, UNIT + 14)[0], 512 - allocated)
+            result = self.invoke(directory, '-t', 1)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertEqual(self.listed_blocks(result.stdout), allocated - 1)
+            exported = self.invoke(directory, '-t', 1, '-s', 0)
+            self.assertEqual(exported.returncode, 0, exported.stdout + exported.stderr)
+            self.assertEqual((directory / 'LEGACY00001.SRO').read_bytes()[64:], payload)
+            self.assertEqual(archive.read_bytes(), original)
 
     def test_bad_slot_indices_and_missing_file_storage_are_rejected(self):
         image, _ = slot_fixture()
