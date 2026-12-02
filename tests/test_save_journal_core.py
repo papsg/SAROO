@@ -69,6 +69,25 @@ class SaveJournalCoreTests(unittest.TestCase):
                 self.assertEqual(data[16:32], b"TESTGAME00000001")
                 self.assertEqual(struct.unpack_from(">II", data, 32),
                                  (zlib.crc32(data[512:]), zlib.crc32(data[:36])))
+                self.assertEqual(data[40:512], bytes(472))
+                cursor = 512 + expected_count * 8
+                seen = set()
+                for index in range(expected_count):
+                    offset, size = struct.unpack_from(">II", data, 512 + index * 8)
+                    self.assertNotIn(offset, seen)
+                    seen.add(offset)
+                    expected_offset = (0 if index == 0 else
+                                       (8063 if index == 1 else
+                                        8 + (index - 2) * 17 % 8055) * 1024)
+                    self.assertEqual(offset, expected_offset)
+                    self.assertEqual(size, (8192 if device else 65536) if not index
+                                     else 33 if mode == 2 else 1024)
+                    self.assertEqual(data[cursor:cursor + size],
+                                     bytes((index * 29 + byte * 7) % 251
+                                           for byte in range(size)))
+                    cursor += size
+                self.assertEqual(cursor, len(data))
+                self.assertLessEqual(cursor, 512 * 1024)
 
     def test_bounded_stream_and_replay(self):
         self.assertIn(b"PASS", self.run_case("stream"))
