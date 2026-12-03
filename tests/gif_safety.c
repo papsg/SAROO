@@ -134,7 +134,95 @@ static void reset(void)
 
 static unsigned word(const u8 *p) { return p[0] | (unsigned)p[1] << 8; }
 
-static void valid(const char *expected_path, int first_only)
+/* Join the actual menu consumer to the actual MCU decoder. Physical DMA and
+ * registers are deterministic seams; expected pixels use screen coordinates. */
+static u8 screen[0x40000], reference[512 * 240];
+#define VDP2_VRAM ((uintptr_t)screen)
+static int fbw = 320, fbh = 240;
+static u32 TVSTAT = 8, PRINA, CCCTL, BGON, palette[256];
+static u8 *dma_out, *dma_in;
+static unsigned dma_bytes, dma_pending, dma_total, dma_calls;
+static u32 display_status(void)
+{
+    if (dma_pending) {
+        assert(gfx[0] && gfx[2]);
+        if (--dma_pending) return 0x3000;
+        memcpy(dma_out, dma_in, dma_bytes);
+    }
+    return 0;
+}
+#define SDSTAT display_status()
+static void scu_dmemcpy(void *out, void *in, int size, int channel)
+{
+    assert(channel == 2 && size > 0 && size <= 320);
+    assert((u8 *)out >= screen + 0x20000 &&
+           (u8 *)out + size <= screen + 0x20000 + sizeof reference);
+    assert((u8 *)in >= gfx + 0x1000 && (u8 *)in + size <= gfx + 0x41000);
+    unsigned offset = (u8 *)out - (screen + 0x20000);
+    assert(offset % 512 + (unsigned)size <= 320);
+    while (display_status() & 0x3000) {}
+    dma_out = out; dma_in = in; dma_bytes = size; dma_pending = 3;
+    dma_total += size; ++dma_calls;
+}
+static u32 LE16(const void *p) { return word(p); }
+static void nbg1_set_cram(int index, int r, int g, int b)
+{
+    assert(!dma_pending && !gfx[0] && gfx[2]);
+    palette[index] = (u32)r << 16 | (u32)g << 8 | b;
+}
+static void vdp2_win0(int scr, int outside, int sx, int sy, int ex, int ey)
+{
+    (void)outside;
+    assert(scr == -1 || (scr == 1 && sx >= 0 && sy >= 0 &&
+           ex >= sx && ey >= sy && ex < 320 && ey < 240));
+}
+#include "display.inc"
+
+static void present(unsigned canvas_w, unsigned canvas_h, int first)
+{
+    if (first) {
+        memset(screen, 0xa5, sizeof screen);
+        memset(reference, 0, sizeof reference);
+        last_f = last_w = last_h = 0;
+    }
+    unsigned visible = 0, rows = 0;
+    int rx = word(gfx + 8), ry = word(gfx + 10);
+    int rw = word(gfx + 4), rh = word(gfx + 6);
+    /* Map screen pixels back into the logical canvas without reusing the
+     * display function's rectangle-clipping calculations. */
+    for (int y = 0; y < 240; ++y) {
+        unsigned row_pixels = 0;
+        for (int x = 0; x < 320; ++x) {
+            int sx = x - (320 - (int)canvas_w) / 2;
+            int sy = y - (240 - (int)canvas_h) / 2;
+            if (sx >= rx && sx < rx + rw && sy >= ry && sy < ry + rh) {
+                reference[y * 512 + x] = gfx[0x1000 + sy * 512 + sx];
+                ++visible; ++row_pixels;
+            }
+        }
+        rows += row_pixels != 0;
+    }
+    dma_total = dma_calls = 0;
+    TVSTAT = 0;
+    gif_timer();
+    assert(gfx[0] == 1 && gfx[2] == 1 && !dma_calls);
+    TVSTAT = 8;
+    gif_timer();
+    assert(!gfx[0] && !gfx[2] && !dma_pending);
+    assert(dma_total == visible && dma_calls == rows);
+    assert(!memcmp(screen + 0x20000, reference, sizeof reference));
+    for (unsigned i = 0; i < 0x20000; ++i) assert(screen[i] == 0xa5);
+    for (unsigned i = 0x20000 + sizeof reference; i < sizeof screen; ++i)
+        assert(screen[i] == 0xa5);
+    for (unsigned i = 0; i < 256; ++i) {
+        u32 value; memcpy(&value, gfx + 0x100 + i * 4, 4);
+        assert(palette[i] == (value & 0xffffffu));
+    }
+    gif_timer();
+    assert(dma_total == visible && dma_calls == rows);
+}
+
+static void valid(const char *expected_path, int first_only, int presentation)
 {
     unsigned size;
     u8 *expected = read_bytes(expected_path, &size);
@@ -162,9 +250,12 @@ static void valid(const char *expected_path, int first_only)
             return;
         }
         ticks = UINT32_MAX - 2;
-        gfx[0] = 0;
-        gif_decode_timer(); assert(gd_state == 1); /* Palette still belongs to SS. */
-        gfx[2] = 0;
+        if (presentation) present(w, h, frame == 0);
+        else {
+            gfx[0] = 0;
+            gif_decode_timer(); assert(gd_state == 1); /* Palette still belongs to SS. */
+            gfx[2] = 0;
+        }
         gif_decode_timer();
         if (delay) {
             assert(gd_state == 2);
@@ -186,8 +277,11 @@ int main(int argc, char **argv)
     assert(argc >= 3);
     file_data = read_bytes(argv[2], &file_size);
     reset();
-    if (!strcmp(argv[1], "valid") || !strcmp(argv[1], "first")) {
-        assert(argc == 4); valid(argv[3], !strcmp(argv[1], "first"));
+    if (!strcmp(argv[1], "valid") || !strcmp(argv[1], "first") ||
+        !strcmp(argv[1], "presentation")) {
+        assert(argc == 4);
+        valid(argv[3], !strcmp(argv[1], "first"),
+              !strcmp(argv[1], "presentation"));
     } else if (!strcmp(argv[1], "cancel")) {
         gif_decode_init();
         assert(gd_state == 0);

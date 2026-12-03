@@ -11,7 +11,7 @@ import tempfile
 import unittest
 from menu_command_source import load_case
 
-# Adapted from paps-g 3e62998c; no private preparation or runtime diagnostics.
+# Adapted from paps-g 3e62998c and a3a14724; no private preparation or runtime diagnostics.
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -86,7 +86,9 @@ class GifSafetyTests(unittest.TestCase):
         build.mkdir(parents=True, exist_ok=True)
         cls.target = Path(tempfile.mkdtemp(prefix='case-', dir=build))
         cls.results = []
+        menu_path = Path(os.environ.get('SAROO_GIF_MENU', ROOT / 'Firm_Saturn/main.c'))
         inputs = {'tinygif.c': source_path.read_bytes(), 'saturn_main.c': main_path.read_bytes(),
+                  'menu.c': menu_path.read_bytes(),
                   'cdc.h': (ROOT / 'Firm_MCU/Saturn/cdc.h').read_bytes()}
         for name in ('test_gif_safety.py', 'gif_safety.c', 'menu_command_source.py'):
             inputs[name] = (ROOT / 'tests' / name).read_bytes()
@@ -102,6 +104,12 @@ class GifSafetyTests(unittest.TestCase):
         layout = b'\n'.join(line for line in inputs['cdc.h'].splitlines()
                             if line.startswith(b'#define COVER_INDEX_OFFSET '))
         (cls.target / 'gif.inc').write_bytes(layout + b'\n' + source)
+        menu = inputs['menu.c']
+        display = menu[menu.index(b'static int last_w, last_h, last_f;'):
+                       menu.index(b'static void change_cover_layer(')]
+        display = re.sub(rb'0x224([0-9a-fA-F]{5})',
+                         lambda m: b'(GIF_TEST_GFX + 0x' + m[1] + b')', display)
+        (cls.target / 'display.inc').write_bytes(display)
         main = inputs['saturn_main.c']
         (cls.target / 'handoff.inc').write_bytes(
             b'static void dispatch_load(void) { int retv; unsigned cmd=SS_CMD, save_cmd=cmd; switch (cmd) {\n'
@@ -142,7 +150,7 @@ class GifSafetyTests(unittest.TestCase):
                                  returncode=result.returncode, stdout=result.stdout, stderr=result.stderr))
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn('pass', result.stdout)
-        if mode == 'valid':
+        if mode in ('valid', 'presentation'):
             corpus = self.target / 'corpus'
             corpus.mkdir(exist_ok=True)
             name = hashlib.sha256(data).hexdigest()
@@ -153,6 +161,43 @@ class GifSafetyTests(unittest.TestCase):
         self.invoke('valid', header(w, h, global_palette=not options.get('local')) +
                     image(w, h, pixels, **options) + b';',
                     expected(w, h, [((w, h, 0, 0), 0, pixels)]))
+
+    def test_presentation_of_empty_and_one_pixel_viewport_intersections(self):
+        # The 512x512 canvas is centered at (-96,-136); all these rectangles
+        # are valid GIF input, including rectangles outside the visible screen.
+        cases = [(x, y, 8, 8) for x, y in
+                 ((0, 136), (88, 136), (89, 136), (95, 136), (96, 136),
+                  (415, 136), (416, 136), (480, 136), (504, 136),
+                  (96, 0), (96, 128), (96, 129), (96, 375), (96, 376),
+                  (96, 504), (0, 0), (504, 504))]
+        for x, y, w, h in cases:
+            with self.subTest(rectangle=(x, y, w, h)):
+                canvas = [0] * (512 * 512)
+                for row in range(y, y + h):
+                    canvas[row * 512 + x:row * 512 + x + w] = [1] * w
+                data = header(512, 512) + image(w, h, [1] * (w * h), x=x, y=y) + b';'
+                self.invoke('presentation', data,
+                            expected(512, 512, [((w, h, x, y), 0, canvas)]))
+
+    def test_presentation_retains_pixels_and_progress_across_clipped_frames(self):
+        for width, height in ((320, 240), (321, 241), (512, 512)):
+            with self.subTest(canvas=(width, height)):
+                data = header(width, height)
+                canvas = [0] * (width * height)
+                frames = []
+                for x, y, w, h, value in ((0, 0, width, height, 1),
+                                         (width - 8, height // 2, 8, 8, 2),
+                                         (width // 2, height - 8, 8, 8, 3),
+                                         (width // 2, height // 2, 8, 8, 2)):
+                    pixels = [value] * (w * h)
+                    # Per-pixel clears avoid relying on the decoder's
+                    # dictionary construction in this presentation fixture.
+                    codes = [code for pixel in pixels for code in (4, pixel)] + [5]
+                    data += image(w, h, pixels, x=x, y=y, codes=codes)
+                    for row in range(y, y + h):
+                        canvas[row * width + x:row * width + x + w] = [value] * w
+                    frames.append(((w, h, x, y), 0, list(canvas)))
+                self.invoke('presentation', data + b';', expected(width, height, frames))
 
     def test_supported_first_frame_controls(self):
         for version in (b'87a', b'89a'):

@@ -82,6 +82,21 @@ the same method from running. The accepted source executes the complete set.
 ImageIO independently agrees with first-frame RGB for39 generated GIFs;
 this checks a single frame per file, not complete animation compositing.
 
+The producer-to-display follow-up adapts paps-g `a3a14724` to the current
+public MCU decoder and SH-2 `gif_timer` source. Generated GIF rectangles on
+a 512×512 canvas cross each edge of the 320×240 viewport, including empty
+and one-pixel intersections. Three multi-frame canvases also check retained
+screen pixels, progress after clipping, complete channel-2 DMA ownership,
+palette publication and independently projected screen bytes. The decoder
+and display remain separately tested as controls. The [GIF89a image descriptor
+and canvas rules](https://www.w3.org/Graphics/GIF/spec-gif89a.txt) govern the
+input; [Sega SCU User's Manual ST-097-R5-072694, Figure 3.4, printed p. 42](https://antime.kapsi.fi/sega/files/ST-097-R5-072694.pdf#page=58)
+provides the DMA byte-count context. This host fixture models register and
+DMA timing; it does not qualify Saturn presentation.
+All 18 related GIF/display methods pass under sanitizers and optimized code.
+Removing the final DMA wait fails the integrated presentation case while the
+decoder-only first-frame control still passes.
+
 Eight targeted mutations are rejected: omitted capacity bound (three cases),
 ignored I/O errors (six), omitted input bound (36), omitted output bound (one),
 omitted palette bound (one), pixel-only acknowledgment (one), absolute wrapped
