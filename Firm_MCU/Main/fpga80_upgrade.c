@@ -17,6 +17,11 @@
 #define UPGRADE_SECTORS 31u
 #define FLASH_SECTORS 32u
 #define SECTOR_BYTES 4096u
+_Static_assert(FPGA80_FLASH_BYTES == UPGRADE_SECTORS*SECTOR_BYTES,
+               "Upgrade extent must cover exactly 31 sectors");
+_Static_assert(0x24060000u + FPGA80_FLASH_BYTES <= 0x24080000u &&
+               0x24050000u + SECTOR_BYTES <= 0x24060000u,
+               "Transition buffers must fit disjoint AXI SRAM ranges");
 
 /* These addresses are private to the transition path. No Saturn/CD/GIF
  * workers have started; SD's 4 KiB bounce area remains at 0x24000000. */
@@ -335,6 +340,10 @@ fail:
 
 static int run_upgrade(void)
 {
+    FIL marker;
+    FRESULT marker_result=f_open(&marker,FPGA80_ATTEMPT_FILE,FA_READ);
+    if (marker_result==FR_OK) { f_close(&marker); return -1; }
+    if (marker_result!=FR_NO_FILE) return -1;
     if (stage_image()) return -1;
     if (flash_identify() || flash_status()!=0x1c || read_preimage()) return -2;
     if (mark_attempt()) return -1;

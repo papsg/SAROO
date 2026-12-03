@@ -14,8 +14,10 @@ typedef uint16_t u16;
 typedef uint32_t u32;
 typedef uint64_t u64;
 typedef unsigned UINT;
+typedef int FRESULT;
 typedef struct { unsigned position; int marker; } FIL;
 #define FR_OK 0
+#define FR_NO_FILE 1
 #define FA_READ 1
 #define FA_WRITE 2
 #define FA_CREATE_NEW 4
@@ -37,14 +39,16 @@ static void led_event(int);
 
 static u8 input[FPGA80_RBF_BYTES], flash_bytes[FLASH_SECTORS*SECTOR_BYTES];
 static unsigned input_len;
-static int file_present, marker_present, short_read, close_fail, sync_fail, marker_corrupt, marker_write_fail;
+static int file_present, marker_present, short_read, file_read_error, close_fail, sync_fail, marker_corrupt, marker_write_fail;
+static int marker_open_error;
 static int id_good, flash_sr, read_fail_at, drift_at, erase_fail_at, program_fail_at;
 static int status_fail_at, status_calls;
 static int open_calls, read_calls, erase_calls, program_calls, led;
 
 static void reset_case(void)
 {
-    file_present=1; marker_present=0; short_read=close_fail=sync_fail=marker_corrupt=marker_write_fail=0;
+    file_present=1; marker_present=0; short_read=file_read_error=close_fail=sync_fail=marker_corrupt=marker_write_fail=0;
+    marker_open_error=0;
     id_good=1; flash_sr=0x1c;
     read_fail_at=drift_at=erase_fail_at=program_fail_at=0;
     status_fail_at=status_calls=0;
@@ -57,6 +61,8 @@ static int f_open(FIL *f, const char *path, int mode)
 {
     ++open_calls;
     f->position=0;
+    if (mode==FA_READ && !strcmp(path,FPGA80_ATTEMPT_FILE) && marker_open_error)
+        return 2;
     if (mode==FA_READ && !strcmp(path,FPGA80_UPGRADE_FILE) && file_present) {
         f->marker=0; return FR_OK;
     }
@@ -85,6 +91,7 @@ static int f_read(FIL *f, void *dst, UINT n, UINT *got)
         return FR_OK;
     }
     assert(f->position+n<=input_len);
+    if (file_read_error && ++file_read_error==2) { *got=0; return 2; }
     *got=n;
     if (short_read && ++short_read==2) *got=n-1;
     memcpy(dst,input+f->position,*got);
@@ -156,12 +163,17 @@ int main(int argc, char **argv)
 
     reset_case(); file_present=0;
     assert(fpga80_upgrade_gate(0x5253,0x1205)==1); rejected_before_write();
+    reset_case(); marker_open_error=1;
+    assert(fpga80_upgrade_gate(0x5253,0x1205)==1); rejected_before_write();
+    assert(open_calls==1 && read_calls==0);
     reset_case(); input_len--;
     assert(fpga80_upgrade_gate(0x5253,0x1206)==1); rejected_before_write();
     reset_case(); input[0]^=1;
     assert(fpga80_upgrade_gate(0x5253,0x1205)==1); rejected_before_write();
     input[0]^=1;
     reset_case(); short_read=1;
+    assert(fpga80_upgrade_gate(0x5253,0x1205)==1); rejected_before_write();
+    reset_case(); file_read_error=1;
     assert(fpga80_upgrade_gate(0x5253,0x1205)==1); rejected_before_write();
     reset_case(); close_fail=1;
     assert(fpga80_upgrade_gate(0x5253,0x1205)==1); rejected_before_write();
@@ -188,12 +200,14 @@ int main(int argc, char **argv)
     reset_case(); erase_fail_at=1;
     assert(fpga80_upgrade_gate(0x5253,0x1205)==1 && marker_present);
     assert(erase_calls==1 && program_calls==0 && flash_sr==0x1c);
-    assert(fpga80_upgrade_gate(0x5253,0x1205)==1 && erase_calls==1);
+    int reads=read_calls;
+    assert(fpga80_upgrade_gate(0x5253,0x1205)==1 && erase_calls==1 && read_calls==reads);
 
     reset_case(); program_fail_at=17;
     assert(fpga80_upgrade_gate(0x5253,0x1206)==1 && marker_present);
     assert(erase_calls==1 && program_calls==17 && flash_sr==0x1c);
-    assert(fpga80_upgrade_gate(0x5253,0x1206)==1 && erase_calls==1);
+    reads=read_calls;
+    assert(fpga80_upgrade_gate(0x5253,0x1206)==1 && erase_calls==1 && read_calls==reads);
 
     reset_case(); read_fail_at=67; /* first programmed sector's readback */
     assert(fpga80_upgrade_gate(0x5253,0x1205)==1 && marker_present);
