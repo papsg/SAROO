@@ -246,6 +246,20 @@ static void valid_cover(int value)
     load_cover(0x8000);displayed(w,h,0);rendered(w,h,0);
     assert(c_reads==reads+1 && c_ip==ips);
 }
+
+/* Adapted from paps-g 11836b8c: hash all 64 title bytes during a real
+ * FatFs cover lookup, then reuse the matched image without another read. */
+static void hash_field_case(int value)
+{
+    assert(value >= -1 && value <= 254);
+    pack(128,128,0,0,0);
+    edit_header(12,ip_sum(value),4);
+    c_version=value;
+    ready();load_cover(0);displayed(128,128,0);rendered(128,128,0);
+    unsigned reads=c_reads,ips=c_ip;
+    ack();load_cover(0);
+    assert(!gfx.data[0] && c_reads==reads && c_ip==ips);
+}
 static void header_case(int value)
 {
     pack(128,128,value==0?2047:0,0,0);
@@ -500,6 +514,7 @@ int main(int argc,char **argv)
     memset(&screen,0xa5,sizeof(screen));ack();
     fault="none";total_disc=1;
     if(!strcmp(mode,"cover-valid"))valid_cover(value);
+    else if(!strcmp(mode,"cover-hash-field"))hash_field_case(value);
     else if(!strcmp(mode,"cover-header"))header_case(value);
     else if(!strcmp(mode,"cover-index"))index_case(value);
     else if(!strcmp(mode,"cover-catalog"))catalog_case(value);

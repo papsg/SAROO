@@ -14,6 +14,12 @@ class CoverSafetyTests(MCUSaveTest):
         for value in range(5):
             with self.subTest(value=value): self.run_case(['cover-valid', value])
 
+    def test_full_title_hash_matches_artwork_and_reuses_cached_image(self):
+        # Adapted from paps-g 11836b8c; the standalone hash oracle is separate.
+        for value in (-1, 30, 31, 127, 254):
+            with self.subTest(value=value):
+                self.run_case(['cover-hash-field', value])
+
     def test_header_index_and_field_boundaries(self):
         for value in range(13):
             with self.subTest(value=value): self.run_case(['cover-header', value])
