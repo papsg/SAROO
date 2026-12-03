@@ -261,6 +261,89 @@ fn verify_vectors(elf: &[u8], names: &[String], symbols: &BTreeMap<String, u32>)
     Ok(())
 }
 
+// GNU ELF32 PT_LOAD physical addresses are the flash load addresses, including
+// the DTCM .data initializer's ITCM address. Reconstruct objcopy's complete
+// flat output independently from the ELF bytes, including zero-filled gaps.
+fn verify_flat_load_image(elf: &[u8], flat: &[u8]) -> Result<usize> {
+    if elf.get(..7) != Some(b"\x7fELF\x01\x01\x01")
+        || elf.get(18..20) != Some(&40u16.to_le_bytes())
+        || flat.is_empty()
+        || flat.len() > 65536
+    {
+        return fail("Unexpected MCU ELF or flat-image identity");
+    }
+    let word = |offset: usize| -> Result<usize> {
+        Ok(u32::from_le_bytes(
+            elf.get(offset..offset.checked_add(4).ok_or("ELF word offset overflow")?)
+                .ok_or("Truncated MCU ELF word")?
+                .try_into()?,
+        ) as usize)
+    };
+    let short = |offset: usize| -> Result<usize> {
+        Ok(u16::from_le_bytes(
+            elf.get(
+                offset
+                    ..offset
+                        .checked_add(2)
+                        .ok_or("ELF halfword offset overflow")?,
+            )
+            .ok_or("Truncated MCU ELF halfword")?
+            .try_into()?,
+        ) as usize)
+    };
+    let headers = word(28)?;
+    let width = short(42)?;
+    let count = short(44)?;
+    let table_end = headers
+        .checked_add(count.checked_mul(width).ok_or("ELF table size overflow")?)
+        .ok_or("ELF table offset overflow")?;
+    if width != 32 || count == 0 || count > 32 || table_end > elf.len() {
+        return fail("Unexpected MCU ELF program-header table");
+    }
+    let mut segments = Vec::new();
+    for index in 0..count {
+        let at = headers + index * width;
+        if word(at)? != 1 {
+            continue;
+        }
+        let size = word(at + 16)?;
+        let memory_size = word(at + 20)?;
+        if size > memory_size {
+            return fail("MCU ELF load bytes exceed segment memory");
+        }
+        if size == 0 {
+            continue;
+        }
+        let source = word(at + 4)?;
+        let start = word(at + 12)?;
+        let end = start.checked_add(size).ok_or("MCU load address overflow")?;
+        let source_end = source
+            .checked_add(size)
+            .ok_or("MCU ELF file extent overflow")?;
+        if end > flat.len() || source_end > elf.len() {
+            return fail("MCU ELF load segment leaves the bounded image");
+        }
+        segments.push((start, end, source, source_end));
+    }
+    segments.sort_unstable_by_key(|entry| entry.0);
+    if segments.first().map(|entry| entry.0) != Some(0) {
+        return fail("MCU ELF has no load segment at the vector address");
+    }
+    let mut expected = vec![0u8; flat.len()];
+    let mut previous_end = 0;
+    for (start, end, source, source_end) in &segments {
+        if *start < previous_end {
+            return fail("MCU ELF load segments overlap");
+        }
+        expected[*start..*end].copy_from_slice(&elf[*source..*source_end]);
+        previous_end = *end;
+    }
+    if previous_end != flat.len() || expected != flat {
+        return fail("ELF load bytes differ from the MCU flat image");
+    }
+    Ok(segments.len())
+}
+
 pub(super) fn execute(
     command: &mut Command,
     out: &Path,
@@ -730,7 +813,9 @@ pub fn build(
         if flat.metadata()?.len() != u64::from(image) {
             return fail("MCU flat image disagrees with the qualified load extent");
         }
-        let flat_sha = sha(&fs::read(flat)?);
+        let flat_bytes = fs::read(&flat)?;
+        let load_segments = verify_flat_load_image(&raw, &flat_bytes)?;
+        let flat_sha = sha(&flat_bytes);
         let mut frames = BTreeMap::new();
         for entry in fs::read_dir(&out)? {
             let p = entry?.path();
@@ -774,7 +859,7 @@ pub fn build(
             })
             .collect();
         Ok(
-            json!({"image_load_bytes":image,"flat_image_sha256":flat_sha,"itcm_free_bytes":65536-image,"dtcm_data_bss_span":get("_ebss")?-0x20000000,"bss_bytes":bss,"data_bytes":get("_edata")?-get("_sdata")?,"main_stack_heap_address_gap":gap,"vector_entries":166,"elf_sha256":sha(&raw),"save_symbols":saves,"compiler_direct_stack":frames}),
+            json!({"image_load_bytes":image,"flat_image_sha256":flat_sha,"elf_flat_bytes_verified":true,"elf_load_segments":load_segments,"itcm_free_bytes":65536-image,"dtcm_data_bss_span":get("_ebss")?-0x20000000,"bss_bytes":bss,"data_bytes":get("_edata")?-get("_sdata")?,"main_stack_heap_address_gap":gap,"vector_entries":166,"elf_sha256":sha(&raw),"save_symbols":saves,"compiler_direct_stack":frames}),
         )
     })();
     let mut glue = BTreeMap::new();
@@ -967,5 +1052,47 @@ mod tests {
             symbols.insert(name.into(), saved);
             elf[vector].copy_from_slice(&(saved | 1).to_le_bytes());
         }
+    }
+
+    #[test]
+    fn flat_image_matches_all_elf_load_bytes_and_zero_gaps() {
+        let mut elf = vec![0u8; 136];
+        elf[..7].copy_from_slice(b"\x7fELF\x01\x01\x01");
+        elf[18..20].copy_from_slice(&40u16.to_le_bytes());
+        elf[28..32].copy_from_slice(&52u32.to_le_bytes());
+        elf[42..44].copy_from_slice(&32u16.to_le_bytes());
+        elf[44..46].copy_from_slice(&2u16.to_le_bytes());
+        for (at, source, vma, lma) in [(52, 128u32, 0u32, 0u32), (84, 132, 0x20000000, 8)] {
+            elf[at..at + 4].copy_from_slice(&1u32.to_le_bytes());
+            elf[at + 4..at + 8].copy_from_slice(&source.to_le_bytes());
+            elf[at + 8..at + 12].copy_from_slice(&vma.to_le_bytes());
+            elf[at + 12..at + 16].copy_from_slice(&lma.to_le_bytes());
+            elf[at + 16..at + 20].copy_from_slice(&4u32.to_le_bytes());
+            elf[at + 20..at + 24].copy_from_slice(&4u32.to_le_bytes());
+        }
+        elf[128..136].copy_from_slice(&[1, 2, 3, 4, 5, 6, 7, 8]);
+        let flat = [1, 2, 3, 4, 0, 0, 0, 0, 5, 6, 7, 8];
+        assert_eq!(verify_flat_load_image(&elf, &flat).unwrap(), 2);
+
+        let mut changed = flat;
+        changed[2] ^= 1; // Same-length corrupted load byte.
+        assert!(verify_flat_load_image(&elf, &changed).is_err());
+        changed = flat;
+        changed[5] = 1; // A nonzero byte in an ELF alignment gap.
+        assert!(verify_flat_load_image(&elf, &changed).is_err());
+        assert!(verify_flat_load_image(&elf, &flat[..11]).is_err());
+
+        let mut invalid = elf.clone();
+        invalid[84 + 12..84 + 16].copy_from_slice(&2u32.to_le_bytes());
+        assert!(verify_flat_load_image(&invalid, &flat).is_err()); // Overlap.
+        invalid = elf.clone();
+        invalid[84 + 4..84 + 8].copy_from_slice(&135u32.to_le_bytes());
+        assert!(verify_flat_load_image(&invalid, &flat).is_err()); // Truncation.
+        invalid = elf.clone();
+        invalid[84 + 20..84 + 24].copy_from_slice(&3u32.to_le_bytes());
+        assert!(verify_flat_load_image(&invalid, &flat).is_err()); // Invalid memory size.
+        invalid = elf;
+        invalid[44..46].copy_from_slice(&33u16.to_le_bytes());
+        assert!(verify_flat_load_image(&invalid, &flat).is_err()); // Header bound.
     }
 }

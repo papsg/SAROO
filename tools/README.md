@@ -787,8 +787,13 @@ ELF32 SuperH; original source pins and normal menu resources stay independently
 verified. This is compile-only interface coverage, not target execution.
 
 The MCU builder retains `qualification.bin` from the qualified ELF through the
-same pinned local GNU `objcopy`, verifies its length against `_image_end` and
-records `flat_image_sha256`. Compare the actual flat bytes and resource/layout
-records when checking that a disabled API has no standard load cost. ELF hashes
+same pinned local GNU `objcopy`, verifies its length against `_image_end`,
+then independently reconstructs all ELF32 ARM `PT_LOAD` file bytes at their
+physical load addresses. It compares the **entire** flat image, including
+zero-filled gaps, and refuses overlap, truncation or changed bytes. The
+receipt records `elf_flat_bytes_verified`, the load-segment count and
+`flat_image_sha256`. This adapts paps-g's private retained-image verification
+(`5d39ca1492d09b80f820d34dcdbd9e6550b09ae3`) to the public linker
+layout in [`mcu-link.ld`](crates/firmware-build/src/mcu-link.ld). ELF hashes
 may differ in nonloaded debug metadata. These are host build artifacts; the
 builder never transfers or installs them.

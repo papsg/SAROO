@@ -44,3 +44,28 @@ zero violations and the smallest reported slack was +0.186 ns. The copy,
 complete log, reports and hash receipt are retained only in ignored
 `tests/build/fpga-timing-review-20261203`. This validates the tool on that
 fit, not the future FPGA80 fit or external Saturn/MCU/SDRAM timing.
+
+## MCU ELF-to-flat-image proof (audit lead 21)
+
+The public [MCU builder](../tools/crates/firmware-build/src/mcu.rs) now
+reconstructs the entire `qualification.bin` from ELF32 ARM `PT_LOAD`
+file bytes using each segment's physical load address. It compares the
+zero-filled gaps as well as loaded bytes and rejects overlap, missing
+extent, truncation and same-length mutations. This adapts paps-g's private
+`5d39ca1492d09b80f820d34dcdbd9e6550b09ae3` retained-image check;
+the public [linker script](../tools/crates/firmware-build/src/mcu-link.ld)
+uses a different section order, so the private pre-text layout assertion
+is not copied.
+
+Validation on 3 December 2026: the focused test accepts a two-segment
+ELF with a DTCM virtual address, ITCM load address and zero gap. It rejects
+changed loaded bytes, nonzero gap bytes, a shortened image, overlapping
+loads, truncated ELF data, invalid memory size and excessive header count.
+All 25 firmware-build binary unit tests pass. A fresh GNU App link from
+current public source succeeds with two load segments and a 60,060-byte
+flat image; its receipt records `elf_flat_bytes_verified=true`. The
+independent result is a host GNU build check, not an MDK binary or a
+device-installed image. The broader Cargo package test also encountered
+four `generic_array_hex` integration failures on the installed Rust
+1.99.1 toolchain (`Formatting argument out of range`); those tests do not
+exercise this MCU verifier.
