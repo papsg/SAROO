@@ -129,3 +129,12 @@ passes 30 methods. The FPGA80-guarded GNU MCU App build passes with the same
 An isolated 5,052-byte negative control fails the ARM compile with the intended
 static-assertion error. The guard is a compile check, not a runtime or hardware
 test.
+
+## Final build profiles
+
+After all five ports, the standard GNU MCU App links at 59,920 bytes with
+5,616 ITCM bytes free and a 50,392-byte DTCM data/BSS span. The separate
+FPGA80-guarded App links at 62,348 bytes with 3,188 ITCM bytes free and a
+51,416-byte DTCM span. The SH-2 menu still links at 97,160 code/data bytes.
+These are compiler/link and focused host checks; installation and hardware
+acceptance are separate.
