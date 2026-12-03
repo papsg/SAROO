@@ -1,6 +1,7 @@
 # Private-to-public port completeness follow-ups
 
-These entries close twenty-eight selected gaps and identify one duplicate from
+These entries close twenty-nine selected gaps, partially port one more and
+identify one duplicate from
 the private development history.
 The purpose of this ledger is to show what was ported into public `main`,
 including test-only changes. It does not rank findings by whether a current
@@ -16,6 +17,7 @@ commits.
 | 8 | `3c773b0d` | [`6fbe3b5`](https://github.com/papsg/SAROO/commit/6fbe3b5) | Independently inspect complete SJR1 record bytes beyond the C decoder and CRC checks. |
 | 9 | `6ff1e686` / `d4847f56` | [`37909b3`](https://github.com/papsg/SAROO/commit/37909b3) | Restart real FatFs/SJR1 operations at ordered whole-sector cuts and verify complete old or new archives. |
 | 10 | `e4fe5cff` | [`fdee486`](https://github.com/papsg/SAROO/commit/fdee486) | Exercise all public backup entries while a transport owns the command lease, and route actual menu formatting through its owned output. |
+| 12 | `139fd48f` | [`9470128`](https://github.com/papsg/SAROO/commit/9470128) | Couple the selected menu channel, command gate, MCU dispatcher and foreground loop for rapid selection and progress under busy/error conditions. |
 | 18 | `0b8d2172` | [`5109b25`](https://github.com/papsg/SAROO/commit/5109b252dc2c2ac83f9758bcd442d3c2cb7873a3) | Compile-time admission for the retained file-range marker. |
 | 20 | `b4ba2dbf3` | [`9391405`](https://github.com/papsg/SAROO/commit/9391405fe161f2e50a9f96e99c09f13f66a3fc5a) | The CD file-end test accepts EFLS without requiring PEND. |
 | 27 | `afb17879` | [`b64aa34`](https://github.com/papsg/SAROO/commit/b64aa34) | Exercise the bounded menu preview drain with two previews, partial progress, timer wrap, completion priority and idle/foreign ownership. |
@@ -641,6 +643,33 @@ Repeat with `SAROO_COMMAND_REPLY_PROFILE=release` and
 `SAROO_SAVE_JOURNAL_PROFILE=release`. The reply matrix passes both profiles;
 all four binding methods pass both profiles. These host checks do not qualify
 physical reset timing, cache coherency or a Saturn game.
+
+## Lead 12: integrated menu channel and foreground progress
+
+Adapted from paps-g's private `139fd48f31ed937533dffbcb25a49774ea9bb0ff`.
+The new fixture compiles the selected menu channel and gate with the actual
+MCU `ss_cmd_handle` and the current `menu_run` body. One case queues one
+in-flight selection, replaces its pending selection one thousand times, then
+checks the first and final selections complete before a disc command. Another
+case runs the foreground loop with three idle input intervals and verifies
+input handling, GIF timer calls and drawing while the peer completes, returns
+an invalid reply, or a foreign owner releases the command lease. The host
+substitutes the bus register, atomic lock primitive and MCU service bodies;
+it does not change the selected production code. The earlier public
+channel-core suite supplies exhaustive reply-domain and bounded-drain cases;
+the separate MCU reset suite covers inherited commands.
+
+Run `python3 -B -m unittest discover -s tests -p test_menu_channel_integrated.py -v`
+and `python3 -B -m unittest discover -s tests -p test_menu_channel_core.py -v`;
+repeat with `SAROO_MENU_INTEGRATED_PROFILE=release` and
+`SAROO_MENU_CHANNEL_PROFILE=release`. All two integrated and six core methods
+pass under ASan/UBSan and O2. Sega's [SH7604 Hardware Manual §8.4.4,
+printed page 221](https://antime.kapsi.fi/sega/files/sh7604.pdf#page=237)
+describes the target TAS instruction; menu command ownership and selection
+coalescing are SAROO-specific. These tests do not establish physical bus
+timing or Saturn UI acceptance. The private flat catalog test was not copied
+because current public selection uses the browser; its separate browser
+fixtures remain the control for that path.
 
 ## Lead 38: integrated MCU-handler reset cut points
 
