@@ -90,9 +90,15 @@ receipt. This adapts the identity check from paps-g's private
 
 The guard prevents an MCU80 candidate from starting against FPGA05/06. It
 does not prevent an older MCU from flashing an FPGA image and does not itself
-make an FPGA80 bitstream safe to distribute. The complete later private FPGA80
-source has a documented failed cold boot and rollback; its HDL and release
-qualification remain separate work.
+make an FPGA80 bitstream safe to distribute. Intermediate private FPGA80
+combinations failed cold boot and were rolled back. The later 24-patch
+clock-retention image at private `bd0aab2e` was installed and passed scoped
+boot, controller, register/cache and SD-transfer checks on one V1.38JT+R
+board; private `docs/fpga-fmc-full-integration.md` and
+`docs/astal-clock-reset.md` preserve those results and their limits. Its
+complete HDL source still needs a reviewed public port. Those private
+one-board checks do not qualify a newly built public bitstream, external
+timing, broad game compatibility or an unsupervised flash update.
 
 Validation on 3 December 2026: all 25 `firmware-build` binary tests pass.
 The current GNU App links both with and without `--required-fpga80`. The
