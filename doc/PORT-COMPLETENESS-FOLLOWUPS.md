@@ -21,6 +21,7 @@ commits.
 | 27 | `afb17879` | [`b64aa34`](https://github.com/papsg/SAROO/commit/b64aa34) | Exercise the bounded menu preview drain with two previews, partial progress, timer wrap, completion priority and idle/foreign ownership. |
 | 30 | `6b728c6d` | [`0978859`](https://github.com/papsg/SAROO/commit/0978859) | Sweep resolved archive identity through every first-sector directory position and later cluster positions. |
 | 34 | `d9ac2b5d` | [`1baf73a`](https://github.com/papsg/SAROO/commit/1baf73a), [`7244869`](https://github.com/papsg/SAROO/commit/7244869) | Check numeric address aliases and protected metadata/payload input refusal across ready, recovery and pending journal states. |
+| 35 (partial) | `cb2f9716` | [`d791f6e`](https://github.com/papsg/SAROO/commit/d791f6e) | Test selected backup API names, outputs, pending recovery, directory capacity and initializer overlap in the direct-source host binding; coupled MCU/FatFs coverage remains. |
 | 36 | `bc592d82` | [`0bbf76b`](https://github.com/papsg/SAROO/commit/0bbf76b) | Sweep actual console/save request bodies through every reply word and check nested diagnostic-fault quarantine. |
 | 38 | `dfa2f1d1` | [`cd67b05`](https://github.com/papsg/SAROO/commit/cd67b05) | Combine the selected MCU handler and Saturn command gate across reset cut points and inherited requests. |
 | 48 | `b483124c` / AUD-RES-019 | [`2300cde`](https://github.com/papsg/SAROO/commit/2300cded240641a4239959998865be9a88068072) | Register deferred thread-flag processing at its existing ISR producer, not at every thread creation. |
@@ -594,6 +595,29 @@ repeat with `SAROO_SAVE_INPUT_PROFILE=release` and
 `SAROO_SAVE_JOURNAL_PROFILE=release`. The two numeric methods and six binding
 methods pass ASan/UBSan and O2. These are host address and storage models,
 not physical cache, target linker, SD or Saturn qualification.
+
+## Lead 35: selected backup API ownership matrix (partial)
+
+Adapted from paps-g's private `cb2f97165af7984d5066ca4789962ece0c1f0e99`.
+The direct-source selected `game_save.c` binding now checks 224 combinations
+of device, ready/pending state, protected storage location and API operation.
+It distinguishes name/output refusal before recovery from read/verify payload
+refusal after recovery, and checks persistent archives and a valid pending
+save. Valid controls cover fixed eleven-byte names, byte-aligned reads,
+zero-length saves, error precedence and complete 510/448-entry directory
+capacities. Initializer tests cover protected, unaligned, overlapping,
+adjacent and reversed storage for both virtual and BIOS modes. The only
+fixed-address adaptations map Saturn RAM locations to host allocations;
+production backup logic is compiled unchanged.
+
+Run `python3 -B -m unittest discover -s tests -p test_save_journal_binding.py -v`
+and repeat with `SAROO_SAVE_JOURNAL_PROFILE=release`. All ten methods pass
+under ASan/UBSan and O2. The [Sega Backup Library §§2.1–2.3](https://antime.kapsi.fi/sega/files/ST-162-R1-092994.pdf)
+defines the game-facing API. Protected SAROO workspaces and journal recovery
+are project-specific. This is a host transport model; the original private
+fixture also coupled the API to the MCU file owner and real FatFs. That
+remaining coupling is not yet represented by this selected test and is being
+tracked separately. No Saturn qualification is claimed.
 
 ## Lead 36: selected command reply and diagnostic-fault cases
 
