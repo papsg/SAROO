@@ -459,17 +459,20 @@ int file_buffer_io(FIL *fp, void *buffer, u32 size, int writing, u32 *count)
 #define SSAVE_FILE "/SAROO/SS_SAVE.BIN"
 #define SSAVE_ADDR (SAVINFO_ADDR+0x00000)
 
-static FIL ss_fp;
-static int ss_index;
-
-
 #define SMEMS_FILE "/SAROO/SS_MEMS.BIN"
 #define SMEMS_HDR  (SAVINFO_ADDR+0x10000)
 #define SMEMS_BUF  (SAVINFO_ADDR+0x13000)
 
-static FIL sm_fp;
-static int sm_index0;
-static int sm_index1;
+/* Archive indices have fixed bounds below 65536. */
+static struct {
+    FIL file[2];
+    unsigned short slot, header, window;
+} saves;
+#define ss_fp saves.file[0]
+#define sm_fp saves.file[1]
+#define ss_index saves.slot
+#define sm_index0 saves.header
+#define sm_index1 saves.window
 
 /* Match the resolved directory entry as recorded by f_open. The named
  * transfer and primary save operations use the same filesystem mutex. */
@@ -570,8 +573,10 @@ failed:
 }
 
 /* Checked transfers share one implementation; no additional I/O buffer. */
-static int save_io(FIL *fp, u32 offset, void *buffer, u32 size, int write)
+static int save_io(FIL *fp, u32 offset, void *buffer, int length)
 {
+    int write = length < 0;
+    u32 size = write ? 0u - (u32)length : (u32)length;
     u32 count;
     int result;
     /* Read-side seeks must not extend an archive opened for writing. */
@@ -623,7 +628,7 @@ static int save_ready(FIL *fp)
 
     u8 signature[16];
     unsigned bytes = mems ? 8 : sizeof signature;
-    result = save_io(fp, 0, signature, bytes, 0);
+    result = save_io(fp, 0, signature, bytes);
     if (!result && memcmp(signature, mems ? "SaroMems" : "Saroo Save File", bytes))
         result = FR_INT_ERR;
     if (result == FR_INT_ERR)
@@ -675,7 +680,7 @@ int save_archive_io(unsigned device, u32 offset, void *buffer, int length)
         ss_index = 0;
         memset((void *)SAVE_ID_ADDR, 0, 16);
     }
-    result = save_io(fp, offset, buffer, size, writing);
+    result = save_io(fp, offset, buffer, length);
     if (root && !result) sm_index0 = sm_index1 = 0;
 
 done:
@@ -707,7 +712,7 @@ int load_savefile(char *gameid)
         result = FR_INT_ERR;
         goto done;
     }
-    result = save_io(&ss_fp, 0, directory, 0x10000, 0);
+    result = save_io(&ss_fp, 0, directory, 0x10000);
     if (result)
         goto done;
     if (memcmp(directory, "Saroo Save File", 16)) {
@@ -733,7 +738,7 @@ int load_savefile(char *gameid)
         }
     }
     if (found) {
-        result = save_io(&ss_fp, found * 0x10000, (u8*)SSAVE_ADDR, 0x10000, 0);
+        result = save_io(&ss_fp, found * 0x10000, (u8*)SSAVE_ADDR, 0x10000);
     } else {
         if (!empty) {
             result = FR_DENIED;
@@ -741,10 +746,10 @@ int load_savefile(char *gameid)
         }
         found = empty;
         memset((u8*)SSAVE_ADDR, 0, 0x10000);
-        result = save_io(&ss_fp, found * 0x10000, (u8*)SSAVE_ADDR, 0x10000, 1);
+        result = save_io(&ss_fp, found * 0x10000, (u8*)SSAVE_ADDR, -0x10000);
         if (!result) result = f_sync(&ss_fp);
         /* A published ID may name only a fully initialized payload. */
-        if (!result) result = save_io(&ss_fp, found * 16, key, sizeof(key), 1);
+        if (!result) result = save_io(&ss_fp, found * 16, key, -(int)sizeof(key));
         if (!result) result = f_sync(&ss_fp);
     }
     if (!result) {
@@ -768,7 +773,7 @@ int flush_savefile(void)
         if (!result && (u32)(ss_index + 1) * 0x10000 > f_size(&ss_fp))
             result = FR_INVALID_PARAMETER;
         if (!result)
-            result = save_io(&ss_fp, ss_index * 0x10000, (u8*)SSAVE_ADDR, 0x10000, 1);
+            result = save_io(&ss_fp, ss_index * 0x10000, (u8*)SSAVE_ADDR, -0x10000);
         if (!result) result = f_sync(&ss_fp);
     }
     fs_unlock();
@@ -778,7 +783,7 @@ int flush_savefile(void)
 int load_smems(int id)
 {
     int header = id & 0x8000;
-    int *index = header ? &sm_index0 : &sm_index1;
+    unsigned short *index = header ? &sm_index0 : &sm_index1;
     int result = FR_INVALID_PARAMETER;
     fs_lock();
     if (sm_index0 == MEMS_ROOT_STALE) goto done;
@@ -794,7 +799,7 @@ int load_smems(int id)
         if (!result)
             result = save_io(&sm_fp, id * 1024,
                              header ? (u8*)SMEMS_HDR + 8192 : (u8*)SMEMS_BUF,
-                             header ? 1024 : 65536, 0);
+                             header ? 1024 : 65536);
         if (!result) *index = id;
     }
 done:
@@ -828,11 +833,11 @@ int flush_smems(int flag)
     /* Stop on the first error. Publish allocation/directory metadata last. */
     result = 0;
     if (flag & 4)
-        result = save_io(&sm_fp, sm_index1 * 1024, (u8*)SMEMS_BUF, 65536, 1);
+        result = save_io(&sm_fp, sm_index1 * 1024, (u8*)SMEMS_BUF, -65536);
     if (!result && (flag & 2) && (!(flag & 4) || !overlap))
-        result = save_io(&sm_fp, sm_index0 * 1024, (u8*)SMEMS_HDR + 8192, 1024, 1);
+        result = save_io(&sm_fp, sm_index0 * 1024, (u8*)SMEMS_HDR + 8192, -1024);
     if (!result && (flag & 1))
-        result = save_io(&sm_fp, 0, (u8*)SMEMS_HDR, 8192, 1);
+        result = save_io(&sm_fp, 0, (u8*)SMEMS_HDR, -8192);
     if (!result) result = f_sync(&sm_fp);
 done:
     fs_unlock();
@@ -873,7 +878,7 @@ static int find_cover(const char *gid, u32 fsum)
         if (i == cover_resident) {
             unsigned records = cover_limit - i;
             if (records > COVER_PAGE_RECORDS) records = COVER_PAGE_RECORDS;
-            if (save_io(&cover_fp, offset, cover_buf + offset, records * COVER_RECORD_BYTES, 0))
+            if (save_io(&cover_fp, offset, cover_buf + offset, records * COVER_RECORD_BYTES))
                 return 0;
             cover_resident += records;
         }
@@ -902,7 +907,7 @@ void cover_init(void)
     if (f_open(&cover_fp, "/SAROO/cover.bin", FA_READ)) return;
     cover_resident = 1;
     cover_limit = COVER_COUNT;
-    if (!save_io(&cover_fp, 0, cover_buf, COVER_PAGE_RECORDS * COVER_RECORD_BYTES, 0))
+    if (!save_io(&cover_fp, 0, cover_buf, COVER_PAGE_RECORDS * COVER_RECORD_BYTES))
         cover_resident = COVER_PAGE_RECORDS;
 }
 
@@ -958,7 +963,7 @@ display:
     }
     if (flag == 3) {
         u8 *hdr = cover_buf + (chdr - 1) * COVER_RECORD_BYTES;
-        int result = save_io(&cover_fp, *(u32*)(hdr + 0x10), (u8*)0x61400c00, w * h + 0x400, 0);
+        int result = save_io(&cover_fp, *(u32*)(hdr + 0x10), (u8*)0x61400c00, w * h + 0x400);
         if (result) {
             chdr = 0xffff;
             w = h = 128;

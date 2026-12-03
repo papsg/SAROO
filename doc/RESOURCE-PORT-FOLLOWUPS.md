@@ -25,3 +25,27 @@ passes 17 methods. The FPGA80-guarded GNU MCU App image loads 62,480 bytes,
 12 fewer than the matched 62,492-byte parent, with DTCM span 51,416 bytes and
 `load_cover` direct frame 568 bytes unchanged. The selected header/cache tests
 and target build do not qualify display timing or physical media.
+
+## Audit lead 5: compact save state and transfer call
+
+Adapted from paps-g private commit `d5cb72eab9a04d9a6c3366e18e90abed7710998d`.
+The [existing recovery port](SAVE-CD-RESET-OWNERSHIP.md) already handles latched
+FatFs errors through the next ordinary request. This change retains that
+behavior while grouping the two `FIL` objects and three bounded indices, and
+using a private four-argument transfer helper. Slot indices are at most 4095;
+MEMS window indices are below 8064. All fit `unsigned short`. The helper uses
+a negative signed length to denote a write and unsigned subtraction to recover
+its magnitude, avoiding signed negation overflow. Its largest internal transfer
+is the 512×240 cover image plus 1,024 header bytes; the exported save-archive
+request is already limited to 65,536 bytes. No file format or external API
+changes. The [FatFs result contract](https://elm-chan.org/fsw/ff/doc/rc.html)
+and failed-close ownership rules remain those of the existing recovery port.
+
+Validation at public parent `0a29227eef4ddfa8233e46fe4dc525b9d3697174`:
+`PYTHONPATH=tests python3 -B -m unittest test_mcu_save_reopen test_mcu_save_api test_mcu_save_cover test_mcu_save_owner test_mcu_save_header test_mems_resize -q`
+passes 46 methods. The FPGA80-guarded GNU MCU App image loads 62,376 bytes,
+104 fewer than this parent. DTCM span stays 51,416 bytes; direct frames for
+`save_io`, `load_savefile`, and `load_cover` are 40, 48, and 552 bytes. The
+private historical patch also factored validation helpers and a slot count;
+those are separate source-shape choices and are not claimed as part of this
+measured port. The host tests do not model physical SD recovery latency.
