@@ -341,6 +341,29 @@ Quartus/QEMU procedure. It never downloads a compiler/image or programs hardware
 The original project remains usable through the ordinary Quartus flow; the
 specific cached runtime is a prerequisite for this pinned comparison command.
 
+The [runtime recipe](fpga/Dockerfile) and
+[Quartus launcher](fpga/run-quartus.sh) are adapted from paps-g's private
+`a6f642479e2fc60c35724783108770feb5b9b8d1`. They pin the Ubuntu
+base, bootstrap CA package and Debian QEMU package, preserve QEMU notices in
+the image, and supply GLib plus the locale needed by Quartus. The image
+contains no Altera compiler or credentials. To construct a **candidate**
+runtime from these public sources:
+
+```sh
+docker build --platform linux/amd64 -f tools/fpga/Dockerfile \
+  -t saroo-quartus-runtime:rebuild-candidate tools/fpga
+docker image inspect --platform linux/amd64 \
+  saroo-quartus-runtime:rebuild-candidate --format '{{.Id}}'
+```
+
+The builder below still admits only the separately pinned image ID above.
+Package-index or build-metadata changes can give a new image a different ID;
+review its full dependency inventory and qualify that runtime before changing
+the builder pin. The recipe is source for reproduction, not a replacement for
+the cached image or an installable firmware artifact. Quartus and its device
+package remain caller-supplied under
+[Altera's download terms](https://www.altera.com/downloads/fpga-development-tools/quartus-prime-lite-edition-design-software-version-25-1-linux).
+
 ```sh
 cargo build --offline --locked --release --manifest-path tools/Cargo.toml -p firmware-build
 tools/target/release/firmware-build fpga --repo "$PWD" \
