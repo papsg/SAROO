@@ -62,3 +62,22 @@ The old private `save_size` and `save_header` forms are not copied: they would
 reject MEMS files with opaque trailers, which the current public archive
 accepts, and would compare only 15 bytes of the current 16-byte slot signature.
 Keeping the public checks preserves these later, independently ported rules.
+
+## Audit lead 16: reuse the menu CD count slot
+
+Adapted from paps-g private commit `80364f8ff7f80ff12fb49a624d02fdba17c10c4f`.
+`cdc_read_sector` already rejects negative and zero sizes before requesting
+sectors. It now expresses the positive ceiling and remaining count as unsigned
+values and reuses one `int` slot for GetSectorNumber and DataEnd. The existing
+terminal-status test, bounded empty-buffer deadline, consumed-word check and
+Form 2 upper bound stay in place. Sega [ST-162-062094 §4.1, printed pp. 33–35](https://antime.kapsi.fi/sega/files/ST-162-062094.pdf#page=21)
+distinguishes active retry from terminal drive errors; [§8.2.6 No. 6.2,
+printed p. 92](https://antime.kapsi.fi/sega/files/ST-162-062094.pdf#page=80)
+describes GetSectorNumber. This source change does not alter those protocol
+rules.
+
+Validation at public parent `5fbf354f6e503e0d40835758be23dacbccbf40e6`:
+`PYTHONPATH=tests python3 -B -m unittest test_menu_cd_transfer test_menu_cd_queries -q`
+passes 39 methods. The pinned SH-2 menu build retains 97,160 code/data bytes
+and 7,988 bytes of body margin; the reader's direct compiler frame falls
+44→40 bytes. No runtime throughput or physical CD timing is established.

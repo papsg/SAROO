@@ -905,15 +905,15 @@ int cdc_read_sector(int fad, int size, u8 *buf)
     if (result) return result;
     result = cdc_cddev_connect(0);
     if (result) return result;
-    result = cdc_play_fad(0, fad, ((size - 1) >> 11) + 1);
+    result = cdc_play_fad(0, fad, (((unsigned)size - 1) >> 11) + 1);
     if (result) return result;
 
-    int remaining = size;
+    unsigned remaining = size;
     while (remaining > 0) {
-        int available, words;
-        result = cdc_get_numsector(0, &available);
+        int words;
+        result = cdc_get_numsector(0, &words);
         if (result) return result;
-        if (!available) {
+        if (!words) {
             /* Each empty-buffer episode gets a fresh firmware deadline. */
             u32 deadline = get_timer() + MS2TICK(10000);
             do {
@@ -921,9 +921,9 @@ int cdc_read_sector(int fad, int size, u8 *buf)
                 if (status >= STATUS_OPEN && status <= STATUS_FATAL && status != STATUS_RETRY)
                     return -1;
                 if (timer_reached(get_timer(), deadline)) return -3;
-                result = cdc_get_numsector(0, &available);
+                result = cdc_get_numsector(0, &words);
                 if (result) return result;
-            } while (!available);
+            } while (!words);
         }
         int bytes = remaining >= 2048 ? 2048 : remaining;
         result = cdc_get_del_data(0, 0, 1);
