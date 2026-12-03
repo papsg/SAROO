@@ -253,6 +253,11 @@ static int rbit_u8(int val)
 
 int fpga_update(int check)
 {
+#ifdef SAROO_REQUIRED_FPGA_REVISION
+	/* MCU80 never accepts the legacy unverified SSMaster.rbf updater. */
+	(void)check;
+	return -1;
+#else
 	FIL fp;
 	int i, addr, retv, fsize;
 	u8 fbuf[256];
@@ -307,6 +312,7 @@ int fpga_update(int check)
 	printk("FPGA update OK!\n");
 	f_unlink("/SAROO/update/SSMaster.rbf");
 	return 0;
+#endif
 }
 
 

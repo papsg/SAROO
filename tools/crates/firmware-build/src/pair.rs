@@ -40,9 +40,17 @@ fn check_receipts(mcu: &Value, menu: &Value, head: &str) -> Result<()> {
             }) && command["success"] == true
         })
     });
+    let upgrade_compiled = mcu["commands"].as_array().is_some_and(|commands| {
+        commands.iter().any(|command| {
+            command["arguments"].as_str().is_some_and(|arguments| {
+                arguments.contains("fpga80_upgrade.c")
+                    && arguments.contains("-DSAROO_REQUIRED_FPGA_REVISION=128")
+            }) && command["success"] == true
+        })
+    });
     if mcu["success"] != true || menu["success"] != true
         || mcu["required_fpga_revision"] != 128
-        || !guard_compiled
+        || !guard_compiled || !upgrade_compiled
         || mcu["resources"]["elf_flat_bytes_verified"] != true
         || mcu["lto_partition"] != "one"
         || !mcu["conditional_boot_object"].is_null()
@@ -140,7 +148,7 @@ fn overlay_version(header: &[u8]) -> Result<u32> {
     found.ok_or_else(|| "Missing overlay protocol declaration".into())
 }
 
-fn check_fpga(repo: &Path, build: &Path) -> Result<(usize, usize, String)> {
+fn check_fpga(repo: &Path, build: &Path) -> Result<(usize, usize, String, String)> {
     const RUNTIME: &str =
         "sha256:d60907a0e1139b4c866760fbc76007971f7330ba1f5d47e99494acf1f8119c29";
     const QSF_ADDITIONS: &str = "\nset_global_assignment -name NUM_PARALLEL_PROCESSORS 2\nset_global_assignment -name SDC_FILE qualification-clock.sdc\nset_global_assignment -name FITTER_EFFORT \"STANDARD FIT\"\n";
@@ -250,11 +258,54 @@ fn check_fpga(repo: &Path, build: &Path) -> Result<(usize, usize, String)> {
             return fail("FPGA artifact differs from its fit receipt");
         }
         if *name == "SSMaster.rbf" {
-            rbf = Some((bytes.len(), sha(&bytes)));
+            rbf = Some(bytes);
         }
     }
-    let (bytes, hash) = rbf.ok_or("Missing FPGA configuration image")?;
-    Ok((pins.len(), bytes, hash))
+    let raw = rbf.ok_or("Missing FPGA configuration image")?;
+    if raw.len() > 31 * 4096 {
+        return fail("FPGA80 RBF exceeds the selected flash sector extent");
+    }
+    let bytes = raw.len();
+    let hash = sha(&raw);
+    let mut encoded: Vec<u8> = raw.into_iter().map(u8::reverse_bits).collect();
+    encoded.resize(31 * 4096, 0xff);
+    Ok((pins.len(), bytes, hash, sha(&encoded)))
+}
+
+fn upgrade_pin<'a>(header: &'a str, name: &str) -> Result<&'a str> {
+    let mut values = header.lines().filter_map(|line| {
+        let mut fields = line.split_whitespace();
+        match (fields.next(), fields.next()) {
+            (Some("#define"), Some(key)) if key == name => fields.next(),
+            _ => None,
+        }
+    });
+    let value = values.next().ok_or("Missing FPGA80 upgrade image pin")?;
+    if values.next().is_some() {
+        return fail("Duplicate FPGA80 upgrade image pin");
+    }
+    Ok(value)
+}
+
+fn check_upgrade_pins(repo: &Path, fpga: &(usize, usize, String, String)) -> Result<()> {
+    let header = String::from_utf8(regular(
+        &repo.join("Firm_MCU/Main/fpga80_upgrade.h"),
+        16 * 1024,
+    )?)?;
+    let size = upgrade_pin(&header, "FPGA80_RBF_BYTES")?
+        .trim_end_matches('u')
+        .parse::<usize>()?;
+    let flash_size = upgrade_pin(&header, "FPGA80_FLASH_BYTES")?
+        .trim_end_matches('u')
+        .parse::<usize>()?;
+    let raw_hash = upgrade_pin(&header, "FPGA80_RBF_SHA256")?.trim_matches('"');
+    let flash_hash = upgrade_pin(&header, "FPGA80_FLASH_SHA256")?.trim_matches('"');
+    if size != fpga.1 || flash_size != 31 * 4096 || raw_hash != fpga.2
+        || flash_hash != fpga.3
+    {
+        return fail("Guarded MCU upgrade pins differ from the selected FPGA80 RBF");
+    }
+    Ok(())
 }
 
 pub fn inspect(repo: &Path, mcu_dir: &Path, menu_dir: &Path, fpga_dir: Option<&Path>) -> Result<()> {
@@ -313,6 +364,9 @@ pub fn inspect(repo: &Path, mcu_dir: &Path, menu_dir: &Path, fpga_dir: Option<&P
     }
 
     let fpga = fpga_dir.map(|dir| check_fpga(&repo, dir)).transpose()?;
+    if let Some(ref image) = fpga {
+        check_upgrade_pins(&repo, image)?;
+    }
 
     println!("{}", serde_json::to_string_pretty(&json!({
         "status":if fpga.is_some() {"host_mcu_menu_fpga_build_checked"} else {"host_mcu_menu_pair_checked"}, "head":head,
@@ -324,6 +378,7 @@ pub fn inspect(repo: &Path, mcu_dir: &Path, menu_dir: &Path, fpga_dir: Option<&P
         "fpga_source_pins":fpga.as_ref().map(|value| value.0),
         "fpga_image_bytes":fpga.as_ref().map(|value| value.1),
         "fpga_image_sha256":fpga.as_ref().map(|value| &value.2),
+        "fpga_flash_sha256":fpga.as_ref().map(|value| &value.3),
         "installable":false, "fpga_image_included":fpga.is_some(),
         "limits":"Host source/artifact consistency only; FPGA80 flash admission, external timing and Saturn qualification remain separate"
     }))?);
@@ -338,7 +393,10 @@ mod tests {
     fn pairing_requires_one_revision_and_the_guarded_ordinary_profiles() {
         let head = "0123456789012345678901234567890123456789";
         let mcu = json!({"head":head,"success":true,"required_fpga_revision":128,
-            "commands":[{"arguments":"saturn_main.c -DSAROO_REQUIRED_FPGA_REVISION=128","success":true}],
+            "commands":[
+                {"arguments":"saturn_main.c -DSAROO_REQUIRED_FPGA_REVISION=128","success":true},
+                {"arguments":"fpga80_upgrade.c -DSAROO_REQUIRED_FPGA_REVISION=128","success":true}
+            ],
             "lto_partition":"one","resources":{"elf_flat_bytes_verified":true}});
         let menu = json!({"head":head,"success":true,"button_compile_companions_sha256":{}});
         assert!(check_receipts(&mcu, &menu, head).is_ok());
@@ -349,6 +407,9 @@ mod tests {
         }
         let mut bad = mcu.clone();
         bad["commands"][0]["arguments"] = json!("saturn_main.c");
+        assert!(check_receipts(&bad, &menu, head).is_err());
+        bad = mcu.clone();
+        bad["commands"][1]["arguments"] = json!("fpga80_upgrade.c");
         assert!(check_receipts(&bad, &menu, head).is_err());
         let mut bad = menu.clone();
         bad["button_compile_companions_sha256"] = json!({"test":"present"});
@@ -365,5 +426,14 @@ mod tests {
             .is_err());
         assert!(overlay_version(b"#define SD_OVERLAY_VERSION invalid\n").is_err());
         assert!(overlay_version(b"#define OTHER 4u\n").is_err());
+    }
+
+    #[test]
+    fn upgrade_pins_are_unique_and_exact() {
+        let source = "#define FPGA80_RBF_BYTES 124910u\n#define FPGA80_RBF_SHA256 \"abc\"\n";
+        assert_eq!(upgrade_pin(source, "FPGA80_RBF_BYTES").unwrap(), "124910u");
+        assert_eq!(upgrade_pin(source, "FPGA80_RBF_SHA256").unwrap(), "\"abc\"");
+        assert!(upgrade_pin(source, "FPGA80_FLASH_BYTES").is_err());
+        assert!(upgrade_pin(&format!("{source}{source}"), "FPGA80_RBF_BYTES").is_err());
     }
 }

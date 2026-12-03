@@ -2,6 +2,9 @@
 #include "main.h"
 #include "rtx_os.h"
 #include "ff.h"
+#ifdef SAROO_REQUIRED_FPGA_REVISION
+#include "../Saturn/cdc.h"
+#endif
 
 /******************************************************************************/
 
@@ -416,6 +419,13 @@ void main_task(void *arg)
 	fpga_config();
 	load_app();
 #else
+#ifdef SAROO_REQUIRED_FPGA_REVISION
+	/* An older FPGA may execute the restricted upgrade path only. It must not
+	 * reach ordinary Saturn startup or the interactive serial shell. */
+	if (fpga80_upgrade_gate(REG16(FPGA_BASE), REG16(FPGA_BASE + 2))) {
+		for (;;) osDelay(1000);
+	}
+#endif
 	saturn_config();
 #endif
 

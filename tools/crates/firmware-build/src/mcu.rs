@@ -76,7 +76,12 @@ fn check_rtx_timeout_overrides(bin: &Path, objects: &[PathBuf], out: &Path) -> R
         .args(["-g", "--defined-only"])
         .args(objects)
         .output()?;
-    if !result.status.success() || !result.stderr.is_empty() {
+    /* The transition unit is deliberately empty in the ordinary MCU profile.
+     * GNU nm reports that fact on stderr even while returning success. */
+    let stderr = String::from_utf8(result.stderr)?;
+    let empty_upgrade = stderr.lines().count() <= 1
+        && stderr.lines().all(|line| line.ends_with("fpga80_upgrade.o: no symbols"));
+    if !result.status.success() || !empty_upgrade {
         return fail("RTX prelink symbol inspection failed or was incomplete");
     }
     fs::write(out.join("rtx-timeout-symbols.txt"), &result.stdout)?;
@@ -163,7 +168,7 @@ fn app_sources(project: &str) -> Result<Vec<PathBuf>> {
         }
         paths.push(path);
     }
-    if paths.is_empty() || paths.len() > 34 {
+    if paths.is_empty() || paths.len() > 35 {
         return fail("Unexpected App source count");
     }
     Ok(paths)

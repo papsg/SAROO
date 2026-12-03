@@ -73,6 +73,9 @@ void saturn_config(void);
 
 int flash_update(int check);
 int fpga_update(int check);
+#ifdef SAROO_REQUIRED_FPGA_REVISION
+int fpga80_upgrade_gate(u16 id, u16 version);
+#endif
 int flash_write_config(u8 *cfgbuf);
 
 

@@ -239,10 +239,47 @@ rerunning the command above; they do not modify the source checkout or
 original fit. The Rust binary's 27 unit methods pass. This does not establish
 external bus timing, power-cycle behavior, upgrade safety, or game support.
 
-The original MCU's updater reads `/SAROO/update/SSMaster.rbf` without an image
-version or hash check and will attempt to flash any file at that path. The
-guarded MCU80 App currently refuses FPGA05/06 before its auto-update path.
-Therefore this matched host result cannot yet be packaged as a safe upgrade
-from original firmware. A distinct FPGA80 update name and a reviewed
-transition-only update path are needed before release; after that, the new
-public bitstream still needs hardware and recovery qualification.
+## Restricted FPGA80 transition candidate
+
+The original updater reads only `/SAROO/update/SSMaster.rbf`. The guarded MCU80
+App now disables that unverified updater and admits only
+`/SAROO/update/SSMaster80.rbf` in a restricted boot path on MCU-visible FPGA05
+or FPGA06 (`5253/1205` or `5253/1206`). Other revisions stop before menu,
+game and serial-shell startup; `5253/1280` enters the ordinary guarded path.
+The new filename is an operational separation from the original updater, not
+a way to authenticate a file after someone renames it.
+
+The transition stages the complete 124,910-byte RBF in otherwise unused AXI
+SRAM and checks SHA-256
+`4f15561b843ed7c25745d798f983f20dc076c08ce093906e5658d86de58981bc`
+before unlocking flash. It bit-reverses each byte for Altera active-serial
+programming, pads the 31-sector write extent with `FF` and checks that encoded
+extent's SHA-256
+`6701d6e4ab85ebdc2f7b62cdc26641f7eaff06dc5df4a5ab2d085f858c0fa2ce`.
+The pair inspector checks these source pins against the selected completed
+FPGA build. The flash path accepts only the observed SST25VF080B legacy/JEDEC
+IDs and protected status `1C`. Its byte-program commands follow the
+[SST25VF080B datasheet](https://ww1.microchip.com/downloads/en/DeviceDoc/20005045D.pdf).
+The board-specific recovery evidence is retained outside this public tree.
+
+The MCU reads the 128 KiB flash extent twice before mutation, hashes every
+preimage sector, refuses an erased first sector, then creates, syncs and reads
+back `/SAROO/update/SSMaster80.attempt`. An existing marker stops another
+automatic attempt. For each changed sector it checks the original sector,
+erases, checks the blank result, programs one byte per command and compares
+the full sector. It compares the complete changed extent twice, checks that
+the next 4 KiB stayed unchanged, restores `1C` protection and parks until a
+physical power cycle. No automatic write retry follows a failure. A torn or
+lost SD marker cannot replace an independent recovery method.
+
+`tests/test_fpga80_upgrade.py` fault-injects the production transition logic
+with a reproducible synthetic RBF. Passing `--rbf` additionally exercises the
+exact public FPGA80 candidate. It covers SHA vectors, wrong or short files,
+short reads, failed closes and marker sync/readback, unsupported revisions and
+flash identities, changed/failed preimage reads, interrupted erase/program,
+failed programmed-sector readback and refusal of a second attempt. These are
+host checks, not a physical flash qualification. The selected board's latest
+record reports FPGA80 already installed; an older-FPGA hardware transition
+must wait for a separately verified recovery writer or programmer and a pinned
+current preimage. No installation instructions or upgrade artifact are
+published from this host result.

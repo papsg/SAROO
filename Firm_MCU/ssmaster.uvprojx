@@ -414,6 +414,11 @@
               <FilePath>.\Main\spi1_fpga.c</FilePath>
             </File>
             <File>
+              <FileName>fpga80_upgrade.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>.\Main\fpga80_upgrade.c</FilePath>
+            </File>
+            <File>
               <FileName>shell.c</FileName>
               <FileType>1</FileType>
               <FilePath>.\Main\shell.c</FilePath>
