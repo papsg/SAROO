@@ -797,3 +797,16 @@ receipt records `elf_flat_bytes_verified`, the load-segment count and
 layout in [`mcu-link.ld`](crates/firmware-build/src/mcu-link.ld). ELF hashes
 may differ in nonloaded debug metadata. These are host build artifacts; the
 builder never transfers or installs them.
+
+Recheck an existing GNU App ELF/image pair without rebuilding or changing it:
+
+```sh
+tools/target/debug/firmware-build inspect-mcu-image \
+  --elf tests/build/mcu-link-check/qualification.elf \
+  --image tests/build/mcu-link-check/qualification.bin
+```
+
+The inspector admits bounded regular files only and prints their hashes,
+segment count and comparison result as JSON. It checks byte consistency of
+the supplied pair, not its source revision, compiler provenance, menu pairing
+or hardware suitability.

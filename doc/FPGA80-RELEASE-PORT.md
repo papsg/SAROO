@@ -69,3 +69,11 @@ device-installed image. The broader Cargo package test also encountered
 four `generic_array_hex` integration failures on the installed Rust
 1.99.1 toolchain (`Formatting argument out of range`); those tests do not
 exercise this MCU verifier.
+
+The same byte proof is now available as the read-only
+`firmware-build inspect-mcu-image --elf ... --image ...` command for
+retained GNU App artifacts. It accepts the fresh 60,060-byte ELF/image
+pair and refuses a separate same-size image with one changed load byte.
+Its JSON output binds both artifact hashes. It does not independently
+establish which source revision or compiler produced those artifacts;
+the paired release inspector remains a separate gate.

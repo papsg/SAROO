@@ -344,6 +344,33 @@ fn verify_flat_load_image(elf: &[u8], flat: &[u8]) -> Result<usize> {
     Ok(segments.len())
 }
 
+pub(super) fn inspect_image(elf: &Path, image: &Path) -> Result<()> {
+    let read_bounded = |path: &Path, maximum: u64| -> Result<Vec<u8>> {
+        let metadata = path.symlink_metadata()?;
+        if !metadata.is_file() || metadata.len() > maximum {
+            return fail("MCU inspection input is not a bounded regular file");
+        }
+        let mut bytes = Vec::new();
+        fs::File::open(path)?
+            .take(maximum + 1)
+            .read_to_end(&mut bytes)?;
+        if bytes.len() as u64 > maximum {
+            return fail("MCU inspection input grew beyond its bound");
+        }
+        Ok(bytes)
+    };
+    let elf_bytes = read_bounded(elf, 8 * 1024 * 1024)?;
+    let flat_bytes = read_bounded(image, 65536)?;
+    let segments = verify_flat_load_image(&elf_bytes, &flat_bytes)?;
+    println!(
+        "{}",
+        json!({"elf_flat_bytes_verified":true,"elf_load_segments":segments,
+            "image_bytes":flat_bytes.len(),"elf_sha256":sha(&elf_bytes),
+            "flat_image_sha256":sha(&flat_bytes)})
+    );
+    Ok(())
+}
+
 pub(super) fn execute(
     command: &mut Command,
     out: &Path,
