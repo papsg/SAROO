@@ -103,3 +103,21 @@ methods, one skipped. The FPGA80-guarded GNU MCU image loads 62,348 bytes,
 24 fewer than its parent. DTCM span remains 51,416 bytes. The direct
 `drive_position` frame rises 12→16 bytes; execution time and game playback
 were not measured.
+
+## Audit lead 37: assert the current ARM CD state layout
+
+Adapted from paps-g private commit `39a452154c9aa10b651fd86c43823e3e7da72153`
+and its later layout updates. The private final `CDBLOCK` size was 5,052 bytes;
+this fork's selected ARM structure is 5,056 bytes after its independent CD
+state changes. The compile-time guard therefore uses the current 5,056-byte
+value and applies only to the 32-bit pointer layout. The existing `TRACK_INFO`
+and `SUBINDEX_TABLE` guards remain separate. This is a SAROO internal memory
+layout invariant, not a Sega command specification.
+
+Validation at public parent `7e862517cf08ca5dc988170df6ac41fc8b427c07`:
+`PYTHONPATH=tests python3 -B -m unittest test_cd_pacing_timer test_cdc_play_continuity -q`
+passes 30 methods. The FPGA80-guarded GNU MCU App build passes with the same
+62,348-byte flat image SHA-256 as its parent; DTCM stays 51,416 bytes.
+An isolated 5,052-byte negative control fails the ARM compile with the intended
+static-assertion error. The guard is a compile check, not a runtime or hardware
+test.

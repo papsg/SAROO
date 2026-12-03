@@ -344,6 +344,8 @@ typedef struct
 	u16 fad_search_position;
 
 }CDBLOCK;
+_Static_assert(sizeof(void*) != 4 || sizeof(CDBLOCK) == 5056,
+               "Unexpected ARM CD state layout");
 
 
 
