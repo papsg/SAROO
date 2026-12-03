@@ -95,8 +95,8 @@ combinations failed cold boot and were rolled back. The later 24-patch
 clock-retention image at private `bd0aab2e` was installed and passed scoped
 boot, controller, register/cache and SD-transfer checks on one V1.38JT+R
 board; private `docs/fpga-fmc-full-integration.md` and
-`docs/astal-clock-reset.md` preserve those results and their limits. Its
-complete HDL source still needs a reviewed public port. Those private
+`docs/astal-clock-reset.md` preserve those results and their limits. The
+public HDL adaptation below is a different source cohort. Those private
 one-board checks do not qualify a newly built public bitstream, external
 timing, broad game compatibility or an unsupervised flash update.
 
@@ -110,6 +110,61 @@ and records revision 128. Its linked ARM disassembly loads both FPGA register
 halfwords, compares them to `5253` and `1280`, and branches to the error LED
 before the menu path when either differs. These are host build checks, not
 hardware qualification.
+
+## FPGA80 register contract and public RTL candidate (audit lead 39)
+
+The FPGA05 public top level previously reported `1205` to the MCU and Saturn,
+so the guarded MCU80 build could never start. The public source now reports
+`1280` on both register paths. It also carries forward the relevant
+[upstream FPGA06 register changes](https://github.com/tpunix/SAROO/blob/c31bf6192eff59533d7268dfdf6c791f11a1f7c9/FPGA/SSMaster.v):
+Saturn HIRQ clear wins over a simultaneous MCU set, the FIFO read count is
+20 bits with its high nibble in `FIFO_STAT[15:12]`, `ST_STAT[13]` exposes
+`SS_SCLK`, and the dormant high SDRAM bank selectors follow `ST_CTRL` and
+`SS_SCLK`. The public MCU's selected startup control word is `0203`, leaving
+those bank selectors zero; its FIFO occupancy reads mask the high nibble.
+The Saturn write bank is sampled with the existing synchronized write bundle,
+and the new `SS_SCLK` capture has the same input path bound as the other bundle
+members.
+
+This adapts the installed private 24-patch FPGA80 source selected at paps-g
+`bd0aab2e` and the v0.9 interface. It preserves the public tree's later
+accepted reset ownership, pending Saturn write address, refresh scheduling,
+read capture, FMC wait release, and cache fixes. Those later public changes
+make the new public RTL and its bitstream **different** from the historically
+installed private FPGA80 image (RBF SHA-256 `972de220caecbbe4b0e1b80c6874312d0b84303edd824bdab2fee94579264d3e`).
+The upstream interface and paps-g corrections are credited separately from
+this adaptation. Sega's [ST-162 HIRQREQ specification, §3.1 printed p. 28](https://antime.kapsi.fi/sega/files/ST-162-062094.pdf#page=16)
+defines Saturn write-clear behavior; the exact MCU/Saturn collision priority
+comes from the selected FPGA06 implementation. [ST-169 pp. 30–31](https://antime.kapsi.fi/sega/files/ST-169-R1-072694.pdf)
+requires the CD block to survive a clock change, which the existing public
+reset boundary retains.
+
+The retained Icarus source archive used for host regression is paps-g's pinned
+Icarus Verilog 13.0 source; it was built for this Intel Mac outside both source
+repositories. The selected public and historically installed private HDL blocks
+both pass the two HIRQ oracle methods. The original FPGA05 source fails both:
+its simultaneous set/clear leaves `0005` instead of `0004`, and its distinct
+clear/clear leaves `0001` instead of `0000`. The full-top clock/reset fixture
+checks both bank selector paths and the clock status bit, as well as retained
+CD state. The FMC fixture reads the `1280` version and both halves of a
+20-bit FIFO count through the MCU bus; the Saturn register fixture reads the
+same version through the Saturn decode.
+The 46-method Python FPGA suite passed. After strengthening the FMC fixture
+with the high-count register reads, its three methods passed again. Both HIRQ
+methods passed for the public candidate and the selected private control.
+
+A fresh build from 21 pinned public FPGA inputs completed map, fit, assembly,
+timing analysis and conversion with no failed phase. The RBF is 124,910 bytes,
+SHA-256 `4f15561b843ed7c25745d798f983f20dc076c08ce093906e5658d86de58981bc`;
+it is kept as ignored build evidence, not a release asset. The fit reports
+1,722 logic elements, 1,073 registers, 32,768 memory bits and 150 pins. All
+39 standard constrained timing rows pass, with minimum slack +0.156 ns. A
+separate copy of the completed project yields twelve setup/hold/recovery/
+removal reports across three operating conditions, zero reported violations
+and the same minimum slack. The compiler-input manifest remained unchanged
+through the build. These are source simulation and internal fit results;
+unconstrained external bus timing and this public image's behavior on a Saturn
+remain unqualified.
 
 ## Read-only MCU80/menu pairing (audit lead 71)
 
@@ -140,6 +195,7 @@ and menu builds from public `d207ed3` pass the inspector with 169 MCU and 52
 menu input pins, a 60,136-byte MCU image and 488,770-byte menu image. A stale
 menu receipt, a same-size menu-image mutation, a changed revision field, a
 same-size MCU-image mutation and a changed staged MCU source each refuse.
-The output's artifact hashes bind that **host pair** only. The FPGA80 HDL
-source, FPGA image, guarded flash method, external timing and Saturn behavior
-remain unqualified; this is not a downloadable firmware release.
+The output's artifact hashes bind that **host pair** only. The separate
+FPGA80 source candidate above is not included in this inspector. Its new
+image, guarded flash method, external timing and Saturn behavior remain
+unqualified; this is not a downloadable firmware release.

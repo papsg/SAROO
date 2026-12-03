@@ -184,7 +184,7 @@ module tb;
         #20 reset = 1;
         #220000;
         read_half(25'h0, 16'h5253, 0);
-        read_half(25'h2, 16'h1205, 1);
+        read_half(25'h2, 16'h1280, 1);
         write_half(25'h4, 16'h0010, 0, 0);
         read_half(25'h4, 16'h0010, 1);
         started = $realtime;
@@ -199,6 +199,12 @@ module tb;
             read_half(25'h1000000 + 2*i, 16'ha5a5, 0);
             read_half(25'h10003c0 + 2*i, 16'h41e0 ^ i, 1);
         end
+        // Exercise the v0.9 20-bit FIFO count through the actual MCU bus.
+        // A forced count isolates the register split from FIFO fill timing.
+        force dut.st_fifo_rcnt = 20'ha1234;
+        read_half(25'h0c, 16'ha000, 0);
+        read_half(25'h0e, 16'h1234, 1);
+        release dut.st_fifo_rcnt;
         if (writes != expected_writes || write_requests != writes + register_writes ||
             read_requests != expected_reads || fills < 2)
             $fatal(1, "incorrect totals: write=%0d/%0d, read=%0d/%0d, fills=%0d",

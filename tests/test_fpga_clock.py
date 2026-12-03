@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 @unittest.skipUnless(shutil.which('iverilog') and shutil.which('vvp'), 'requires Icarus Verilog')
 class FPGAClockTests(unittest.TestCase):
-    def test_public_fpga05_timer(self):
+    def test_public_fpga80_timer_and_saturn_version(self):
         raw = (ROOT / 'FPGA/SSMaster.v').read_bytes()
         start = raw.index(b'\treg[6:0] ss_timer_feed;')
         counter = raw[start:raw.index(b'\n///////////////////////////////////////////////////////', start)]

@@ -262,6 +262,12 @@ cycles are unmeasured; two CPUs/four GiB are container caps, not measured usage.
 The final GNU MCU image remains byte-identical to the021 checkpoint; menu source
 and image are unchanged. No MCU/menu layout, stream I/O, installation or runtime
 instrumentation accompanies this FPGA source change.
+
+The later FPGA80 source port also accepts Saturn clear on the same edge as an
+MCU set, following the upstream FPGA06 priority. The FPGA05-only observations
+above describe the earlier public checkpoint; see
+[MCU80/FPGA80 release preparation](FPGA80-RELEASE-PORT.md).
+
 ## Open the virtual tray and wait for observed SD removal
 
 MCU-CDC-R04, adapted from paps-g `b768af07`. Command `0x05` previously

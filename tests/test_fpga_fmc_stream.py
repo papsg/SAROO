@@ -44,7 +44,7 @@ class FPGAFmcTests(unittest.TestCase):
                 with self.subTest(phase=phase, tail=tail, group=group, refresh=refresh):
                     result = self.run_stream(binary, phase, tail, group, refresh)
                     self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-                    self.assertIn('PASS 576 writes, 67 reads', result.stdout)
+                    self.assertIn('PASS 576 writes, 69 reads', result.stdout)
 
     def test_wait_must_rearm_even_with_chip_select_held(self):
         inputs = fpga_sources()

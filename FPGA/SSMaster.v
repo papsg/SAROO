@@ -8,6 +8,7 @@
 //         0.3:
 //         0.4: support put_sector_data
 //         0.5: CDC bug fix
+//         0.6: HIRQ and extended FIFO/status register behavior
 
 
 module SSMaster(
@@ -294,8 +295,9 @@ module SSMaster(
 			ss_hirq <= 0;
 		end else begin
 			if(     st_wr_start==1 && fsmc_addr[24]==0 && fsmc_addr[7:0]==8'h28)
-				// STM32 set
-				ss_hirq <= ss_hirq|st_wdata;
+				// Saturn clear wins for any bit set on the same clock.
+				ss_hirq <= (ss_hirq|st_wdata)&
+					(ss_hirq_clear ? ss_write_data : 16'hffff);
 			else if(st_wr_start==1 && fsmc_addr[24]==0 && fsmc_addr[7:0]==8'h2c)
 				// Both simultaneous clear requests must take effect.
 				ss_hirq <= ss_hirq&(~st_wdata)&
@@ -412,13 +414,13 @@ module SSMaster(
 	begin
 		st_reg_data_out <= 
 						(fsmc_addr[7:0]==8'h00)? 16'h5253 : // ID: "SR"
-						(fsmc_addr[7:0]==8'h02)? 16'h1205 : // ver: HW1.2 && SW0.5
+						(fsmc_addr[7:0]==8'h02)? 16'h1280 : // HW1.2, matched MCU80 candidate
 						(fsmc_addr[7:0]==8'h04)? st_reg_ctrl :
 						(fsmc_addr[7:0]==8'h06)? st_reg_stat :
 						(fsmc_addr[7:0]==8'h08)? st_fifo_data_out :
 						(fsmc_addr[7:0]==8'h0a)? st_fifo_data_out :
 						(fsmc_addr[7:0]==8'h0c)? st_fifo_stat :
-						(fsmc_addr[7:0]==8'h0e)? st_fifo_rcnt :
+						(fsmc_addr[7:0]==8'h0e)? st_fifo_rcnt[15:0] :
 						(fsmc_addr[7:0]==8'h10)? ss_reg_cmd :
 						(fsmc_addr[7:0]==8'h12)? ss_reg_data :
 						(fsmc_addr[7:0]==8'h14)? ss_reg_ctrl :
@@ -458,11 +460,11 @@ module SSMaster(
 	wire st_ram_cs = !ST_CS && fsmc_addr[24];
 
 	wire[15:0] st_reg_stat = {
-		pll_locked, ST_IRQ, 1'b0, ss_in_cmd, 4'b0,
+		pll_locked, ST_IRQ, SS_SCLK, ss_in_cmd, 4'b0,
 		5'b0, st_irq_fifo, st_irq_cmd, st_irq_cdc
 	};
 
-	wire[15:0] st_fifo_stat = {4'b0, fifo_full, fifo_usedw};
+	wire[15:0] st_fifo_stat = {st_fifo_rcnt[19:16], fifo_full, fifo_usedw};
 
 
 	wire st_irq_fifoen = st_reg_ctrl[2];
@@ -517,11 +519,13 @@ module SSMaster(
 	reg[15:0] ss_data_sample;
 	reg[2:0] ss_cs_sample;
 	reg[1:0] ss_mask_sample;
+	reg ss_sclk_sample;
 	reg[23:0] ss_write_addr;
 	reg[15:0] ss_write_data;
 	reg[2:0] ss_write_cs;
 	reg[1:0] ss_write_mask;
 	reg ss_write_ram_alias;
+	reg ss_write_high_bank;
 
 	wire ss_select_start = sscs_s2 && !sscs_s1;
 	wire ss_select_end = !sscs_s2 && sscs_s1;
@@ -540,11 +544,13 @@ module SSMaster(
 			ss_data_sample <= 0;
 			ss_cs_sample <= 3'b111;
 			ss_mask_sample <= 2'b11;
+			ss_sclk_sample <= 0;
 			ss_write_addr <= 0;
 			ss_write_data <= 0;
 			ss_write_cs <= 3'b111;
 			ss_write_mask <= 2'b11;
 			ss_write_ram_alias <= 0;
+			ss_write_high_bank <= 0;
 		end else begin
 			ss_tim1_meta <= SS_TIM1;
 			ss_tim1_sync <= ss_tim1_meta;
@@ -553,6 +559,7 @@ module SSMaster(
 			ss_data_sample <= SS_DATA;
 			ss_cs_sample <= {SS_CS2, SS_CS1, SS_CS0};
 			ss_mask_sample <= {SS_WR0, SS_WR1};
+			ss_sclk_sample <= SS_SCLK;
 			ss_write_ready <= 0;
 			ss_write_pending <= 0;
 
@@ -574,6 +581,7 @@ module SSMaster(
 				ss_write_cs <= ss_cs_sample;
 				ss_write_mask <= ss_mask_sample;
 				ss_write_ram_alias <= ss_addr_sample[23:22]==2'b01 && ss_cs0_type==2'b10;
+				ss_write_high_bank <= st_reg_ctrl[12] && ss_sclk_sample;
 			end
 		end
 	end
@@ -621,7 +629,7 @@ module SSMaster(
 	begin
 		ss_bcr_data_out <= 
 			(SS_ADDR[5:1]==5'b00_000)? 16'h5253 : // ID: "SR"
-			(SS_ADDR[5:1]==5'b00_001)? 16'h1205 : // ver: HW1.2 && SW0.5
+			(SS_ADDR[5:1]==5'b00_001)? 16'h1280 : // HW1.2, matched MCU80 candidate
 			(SS_ADDR[5:2]==4'b00_01 )? ss_reg_ctrl :
 			(SS_ADDR[5:2]==4'b00_10 )? ss_reg_stat :
 			(SS_ADDR[5:1]==5'b00_110)? ss_reg_timer[31:16] :
@@ -723,7 +731,7 @@ module SSMaster(
 			);
 
 	// Saturn set and STM32 reset
-	reg[15:0] st_fifo_rcnt;
+	reg[19:0] st_fifo_rcnt;
 	always @(negedge NRESET or posedge mclk)
 	begin
 		if(NRESET==0)
@@ -800,7 +808,7 @@ module SSMaster(
 	reg[11:0] st_reg_sdram;
 
 	// STM32 is LittleEndian system
-	wire[25:0] st_ram_addr = {2'b0, fsmc_addr[23:0]};
+	wire[25:0] st_ram_addr = {st_reg_ctrl[11:10], fsmc_addr[23:0]};
 	wire[15:0] st_ram_data_out;
 	wire st_ram_ready;
 	
@@ -814,7 +822,7 @@ module SSMaster(
 	wire ss_ram_cs = ss_bus_ready && (!SS_CS0 || ss_ram_wr_start);
 	wire[15:0] ss_ram_din = {ss_write_data[7:0], ss_write_data[15:8]};
 	wire[25:0] ss_write_ram_addr = {
-		2'b0, ss_write_addr[23:21],
+		1'b0, ss_write_high_bank, ss_write_addr[23:21],
 		ss_write_ram_alias ? 2'b00 : ss_write_addr[20:19], ss_write_addr[18:0]
 	};
 	wire[15:0] ss_ram_dout;
@@ -825,7 +833,8 @@ module SSMaster(
 	reg[25:0] ss_ram_addr;
 	always @(posedge mclk)
 	begin
-		ss_ram_addr[25:24] <= 2'b0;
+		ss_ram_addr[25] <= 1'b0;
+		ss_ram_addr[24] <= st_reg_ctrl[12] & SS_SCLK;
 		ss_ram_addr[23:21] <= SS_ADDR[23:21];
 
 		if(SS_ADDR[23:22]==2'b01 && ss_cs0_type==2'b10)

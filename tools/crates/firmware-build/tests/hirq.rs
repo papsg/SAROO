@@ -105,7 +105,7 @@ fn simulate(mode: u32, updates: u32) {
 }
 
 #[test]
-fn unchanged_single_writer_hold_reset_decode_and_fpga05_set_priority() {
+fn single_writer_hold_reset_decode_and_saturn_clear_priority() {
     simulate(0, 1857);
 }
 

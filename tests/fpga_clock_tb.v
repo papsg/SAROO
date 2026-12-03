@@ -33,6 +33,9 @@ module tb;
     endtask
 
     initial begin
+        @(negedge mclk); SS_ADDR=24'h897002;
+        @(posedge mclk); #1;
+        if(value!==16'h1280) $fatal(1,"Saturn FPGA version does not match MCU guard");
         /* Every concrete seven-bit startup phase converges to the /100 cycle.
          * This does not assert a particular physical power-up phase. */
         for(initial_phase=0;initial_phase<128;initial_phase=initial_phase+1) begin

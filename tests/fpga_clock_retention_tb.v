@@ -19,7 +19,7 @@ module cdcfifo(input sclr, clock, rdreq, wrreq, input [15:0] data,
 endmodule
 
 module tb;
-    reg ST_GPIO0 = 1, SS_RST = 1;
+    reg ST_GPIO0 = 1, SS_RST = 1, SS_SCLK = 0;
     reg SS_FC1 = 1, SS_CS0 = 1, SS_CS1 = 1, SS_CS2 = 1;
     reg SS_RD = 1, SS_WR0 = 1, SS_WR1 = 1, SS_TIM1 = 0;
     reg [23:0] SS_ADDR = 0;
@@ -35,7 +35,7 @@ module tb;
         .CLK_50M(1'b0), .ST_GPIO0(ST_GPIO0), .ST_GPIO3(1'b0),
         .ST_CLK(1'b0), .ST_CS(ST_CS), .ST_ALE(ST_ALE), .ST_RD(ST_RD), .ST_WR(ST_WR),
         .ST_AD(ST_AD), .ST_ADDR(8'b0), .ST_BL0(1'b0), .ST_BL1(1'b0), .ST_WAIT(ST_WAIT),
-        .SS_MCLK(1'b0), .SS_RST(SS_RST), .SS_SCLK(1'b0), .SS_FC0(1'b1), .SS_FC1(SS_FC1),
+        .SS_MCLK(1'b0), .SS_RST(SS_RST), .SS_SCLK(SS_SCLK), .SS_FC0(1'b1), .SS_FC1(SS_FC1),
         .SS_TIM0(1'b0), .SS_TIM1(SS_TIM1), .SS_TIM2(1'b0), .SS_AAS(1'b1), .SS_ADDR(SS_ADDR),
         .SS_DATA(SS_DATA), .SS_CS0(SS_CS0), .SS_CS1(SS_CS1), .SS_CS2(SS_CS2),
         .SS_RD(SS_RD), .SS_WR0(SS_WR0), .SS_WR1(SS_WR1),
@@ -157,6 +157,30 @@ module tb;
         clocks(4);
         saturn_write(24'h007014, 16'h600d);
         if (dut.ss_reg_data !== 16'h600d) $fatal(1, "fresh write after SYSRES failed");
+
+        // The v0.9 memory-bank selectors are dormant at MCU startup. Check
+        // their real top-level wiring before full FPGA reset retires the state.
+        mcu_write(8'h04, 16'h0c03);
+        if (dut.st_ram_addr[25:24] !== 2'b11)
+            $fatal(1, "MCU SDRAM bank bits did not follow ST_CTRL");
+        mcu_write(8'h04, 16'h1003);
+        SS_SCLK = 1;
+        clocks(3);
+        if (dut.ss_ram_addr[24] !== 1 || dut.st_reg_stat[13] !== 1)
+            $fatal(1, "Saturn clock bank/status input was lost");
+        SS_SCLK = 0;
+        clocks(3);
+        if (dut.ss_ram_addr[24] !== 0 || dut.st_reg_stat[13] !== 0)
+            $fatal(1, "Saturn clock bank/status input did not clear");
+        SS_SCLK = 1;
+        SS_ADDR = 24'h000100;
+        #36 SS_CS0 = 0; SS_WR0 = 0; SS_WR1 = 0;
+        #36 SS_TIM1 = 1; saturn_drive = 1; saturn_word = 16'hbeef;
+        #36 SS_TIM1 = 0; saturn_drive = 0;
+        #36 SS_CS0 = 1; SS_WR0 = 1; SS_WR1 = 1;
+        clocks(3);
+        if (dut.ss_write_ram_addr[24] !== 1)
+            $fatal(1, "Saturn write lost its captured high bank");
 
         ST_GPIO0 = 0;
         clocks(3);

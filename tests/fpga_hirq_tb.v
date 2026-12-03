@@ -1,4 +1,4 @@
-// paps-g FPGA-HIRQ-001 clear/clear scenario, adapted to original FPGA05.
+// paps-g FPGA-HIRQ-001 clear/clear and FPGA06 set/clear priority.
 `timescale 1ns/1ps
 module tb;
   reg mclk=0, NRESET=1, st_wr_start=0, ss_wr_start=0, ss_cdc_cs=0;
@@ -36,15 +36,12 @@ module tb;
       mcu_valid=bad_decode!=1 && bad_decode!=4;
       host_valid=acknowledge && bad_decode!=2 && bad_decode!=3;
       expected=previous;
-      // Independent per-bit oracle. Preserve FPGA05 MCU-SET priority. Only
-      // simultaneous CLEAR requests are combined by this narrow correction.
+      // Independent per-bit oracle: apply the MCU update, then Saturn clear.
+      // A Saturn acknowledgment wins on a same-bit set/clear collision.
       for(bitno=0;bitno<16;bitno=bitno+1) begin
-        if(operation==1 && mcu_valid) begin
-          if(mcu[bitno]) expected[bitno]=1;
-        end else begin
-          if(operation==2 && mcu_valid && mcu[bitno]) expected[bitno]=0;
-          if(host_valid && !saturn[bitno]) expected[bitno]=0;
-        end
+        if(operation==1 && mcu_valid && mcu[bitno]) expected[bitno]=1;
+        if(operation==2 && mcu_valid && mcu[bitno]) expected[bitno]=0;
+        if(host_valid && !saturn[bitno]) expected[bitno]=0;
       end
       tick;
       if(value !== expected) begin
@@ -59,8 +56,7 @@ module tb;
   initial begin
     if(!$value$plusargs("mode=%d",mode)) mode=0;
     if(mode==0) begin
-      // Known FPGA05 SET/CLEAR loss is deliberately unchanged by this port:
-      // old0001 | set0004 gives0005 despite the simultaneous Saturn clear.
+      // The FPGA05 control produces 0005; the selected FPGA80 contract is 0004.
       check_update(16'h0001,16'h0004,16'hfffe,1,1,0);
       for(a=0;a<16;a=a+1)
         for(pattern=0;pattern<4;pattern=pattern+1)
