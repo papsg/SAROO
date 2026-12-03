@@ -104,6 +104,17 @@ profiles pass 210 methods. The GNU MCU App links 64,572 load bytes
 with 964 bytes of ITCM space. The preemption boundary is modeled
 on the host.
 
+The 3 December test-depth follow-up adapts paps-g private `218dcb45`'s
+broader worker fixture to the current public source. It checks 12 queued
+pause wakes, 22 idle status/restart combinations, and four SEEK/PLAY commands
+arriving after the old reader publishes idle. The actual drive commands and
+extracted worker checkpoints are used; the inserted preemption is deterministic
+host scheduling. Both sanitizer and optimized profiles pass all three new
+methods. Removing idle admission or clearing the new command's index after
+publication fails its specific new case while an unrelated control passes.
+The drive-control reference above supplies the command context; the exact
+handoff order is a firmware ownership rule.
+
 ## Acknowledge retained PLAY as one operation
 
 Adapted from paps-g `c6dc9847` (MCU-CDC-037). A higher-priority
