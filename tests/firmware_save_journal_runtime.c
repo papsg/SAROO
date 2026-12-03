@@ -50,6 +50,7 @@ int command_memcmp(void *left, void *right, int count)
 #endif
 
 const u8 test_game_id[16] = "TESTGAME00000001";
+u32 test_work_pointer;
 _Alignas(8) u8 test_work[0x100 + SJ_WRITE_BYTES];
 static u8 journal_disk[SJ_MAX_BYTES];
 static unsigned journal_size, journal_exists, journal_writes, primary_writes;
@@ -408,8 +409,8 @@ static void protected_write_input(int dev, const char *state,
     assert(!sro_bup_write(dev, &neighbor, keep, 0));
     reload_model();
     assert(!journal_start() && !journal_select(test_game_id));
+    BUPDIR pending = directory("PEND0000001", 32);
     if (!strcmp(state, "pending")) {
-        BUPDIR pending = directory("PEND0000001", 32);
         u8 bytes[32]; memset(bytes, 0x3c, sizeof bytes);
         fail_header_reply = 1;
         assert(bup_write(dev, &pending, bytes, 0) == BUP_BROKEN);
@@ -459,6 +460,259 @@ static void protected_write_input(int dev, const char *state,
            dev, state, location_name, argument);
     free(slot_before); free(mems_before); free(work_before); free(shared_before); free(keep);
 }
+
+/* Adapted from paps-g cb2f9716: refuse private backup storage used as a
+ * caller-owned name or output. Read/verify payload size becomes known only
+ * after the selected journal has settled. */
+static void protected_api_input(int dev, const char *state,
+                                const char *location_name, const char *operation_name)
+{
+    journal_state = JOURNAL_LEGACY;
+    initialize();
+    BUPDIR target = directory("TEST0000001", 32);
+    u8 bytes[32], output[32];
+    memset(bytes, 0x97, sizeof bytes);
+    assert(!sro_bup_write(dev, &target, bytes, 0));
+    reload_model();
+    assert(!journal_start() && !journal_select(test_game_id));
+    BUPDIR pending = directory("PEND0000001", 32);
+    if (!strcmp(state, "pending")) {
+        fail_header_reply = 1;
+        assert(bup_write(dev, &pending, bytes, 0) == BUP_BROKEN);
+        assert(journal_state == JOURNAL_RECOVER);
+    } else assert(!strcmp(state, "ready") && journal_state == JOURNAL_READY);
+
+    u8 *location = !strcmp(location_name, "work") ? test_work + 0x200 :
+                   !strcmp(location_name, "request") ? test_work + 32 :
+                   !strcmp(location_name, "shadow") ? test_shared + 0xff00 :
+                   !strcmp(location_name, "root") ? test_shared + 0x11f00 :
+                   !strcmp(location_name, "window") ? test_shared + 0x22f00 :
+                   !strcmp(location_name, "claims") ? resize_bitmap :
+                   !strcmp(location_name, "blocks") ? (u8 *)resize_blocks : NULL;
+    assert(location);
+    memcpy(location, target.file_name, sizeof target.file_name);
+    unsigned writes = journal_writes, primaries = primary_writes;
+    unsigned state_before = journal_state;
+    BackupState before_state = backup_state;
+    u8 *slot_before = malloc(sizeof slot_disk), *mems_before = malloc(sizeof mems_disk);
+    assert(slot_before && mems_before);
+    memcpy(slot_before, slot_disk, sizeof slot_disk);
+    memcpy(mems_before, mems_disk, sizeof mems_disk);
+    int result, expected = BUP_BROKEN;
+    int preflight = 1;
+    if (!strcmp(operation_name, "stat")) result = bup_stat(dev, 0, (BUPSTAT *)location);
+    else if (!strcmp(operation_name, "dir-output")) {
+        result = bup_dir(dev, "", 1, (BUPDIR *)location); expected = 0;
+    } else if (!strcmp(operation_name, "dir-name")) {
+        result = bup_dir(dev, (char *)location, 1, (BUPDIR *)output); expected = 0;
+    } else if (!strcmp(operation_name, "read-name"))
+        result = bup_read(dev, (char *)location, output);
+    else if (!strcmp(operation_name, "verify-name"))
+        result = bup_verify(dev, (char *)location, bytes);
+    else if (!strcmp(operation_name, "delete-name"))
+        result = bup_delete(dev, (char *)location);
+    else if (!strcmp(operation_name, "read-output")) {
+        result = bup_read(dev, target.file_name, location); preflight = 0;
+    } else {
+        assert(!strcmp(operation_name, "verify-input"));
+        result = bup_verify(dev, target.file_name, location); preflight = 0;
+    }
+    assert(result == expected && !model_lease && !model_fault);
+    if (preflight) {
+        assert(journal_state == state_before);
+        assert(journal_writes == writes && primary_writes == primaries);
+        assert(!memcmp(&backup_state, &before_state, sizeof before_state));
+    } else if (!strcmp(state, "pending")) {
+        assert(journal_state == JOURNAL_READY && primary_writes > primaries);
+    }
+    if (preflight || strcmp(state, "pending")) {
+        assert(!memcmp(slot_disk, slot_before, sizeof slot_disk));
+        assert(!memcmp(mems_disk, mems_before, sizeof mems_disk));
+    } else {
+        assert(backup_enter());
+        check_save(dev, &target, bytes);
+        check_save(dev, &pending, bytes);
+        assert(command_leave());
+    }
+    printf("PASS protected API dev=%d state=%s location=%s operation=%s\n",
+           dev, state, location_name, operation_name);
+    free(slot_before); free(mems_before);
+}
+
+/* Valid controls for the same selected API paths: fixed eleven-byte names,
+ * bounded directory output, byte-aligned payloads, and zero-length saves. */
+static void backup_api_controls(int dev)
+{
+    journal_state = JOURNAL_LEGACY;
+    initialize();
+    BUPDIR target = directory("TEST0000001", 32);
+    BUPDIR neighbor = directory("KEEP0000001", 32);
+    u8 bytes[32]; memset(bytes, 0x97, sizeof bytes);
+    assert(!sro_bup_write(dev, &target, bytes, 0));
+    assert(!sro_bup_write(dev, &neighbor, bytes, 0));
+    reload_model();
+    assert(!journal_start() && !journal_select(test_game_id));
+    BUPSTAT stat;
+    BUPDIR out[3];
+    char fixed[11]; memcpy(fixed, target.file_name, sizeof fixed);
+    assert(!bup_stat(dev, 32, &stat));
+    assert(bup_dir(dev, "", 0, NULL) == -2);
+    assert(bup_dir(dev, "", 1, out) == -2);
+    assert(bup_dir(dev, "", 3, out) == 2);
+    assert(bup_dir(dev, fixed, 1, out) == 1);
+    assert(!memcmp(out[0].file_name, fixed, sizeof fixed));
+    u8 readback[33]; memset(readback, 0x55, sizeof readback);
+    assert(!bup_read(dev, fixed, readback + 1));
+    assert(readback[0] == 0x55 && !memcmp(readback + 1, bytes, sizeof bytes));
+    assert(!bup_verify(dev, fixed, readback + 1));
+    assert(bup_read(-1, (char *)1, (u8 *)1) == BUP_NON);
+    assert(bup_verify(2, (char *)1, (u8 *)1) == BUP_NON);
+    assert(bup_delete(2, (char *)1) == BUP_NON);
+    assert(bup_stat(-1, 0, (BUPSTAT *)1) == BUP_NON);
+    assert(bup_dir(-1, (char *)1, 1, out) == 0);
+    assert(bup_read(dev, NULL, NULL) == BUP_NOT_FOUND);
+    assert(bup_verify(dev, "", NULL) == BUP_NOT_FOUND);
+    assert(bup_delete(dev, NULL) == BUP_NOT_FOUND);
+    assert(bup_dir(dev, "", -1, out) == 0);
+    assert(bup_dir(dev, "", 1, NULL) == 0);
+    target.data_size = 0;
+    assert(!bup_write(dev, &target, NULL, 0));
+    assert(!bup_read(dev, fixed, NULL));
+    assert(!bup_verify(dev, fixed, NULL));
+    assert(!bup_delete(dev, fixed));
+    assert(backup_enter());
+    check_save(dev, &neighbor, bytes);
+    assert(command_leave());
+    puts("PASS selected backup API controls");
+}
+
+static void backup_api_directory_capacity(int dev)
+{
+    journal_state = JOURNAL_LEGACY;
+    initialize();
+    int maximum = dev ? 448 : 510;
+    for (int i = 0; i < maximum; i++) {
+        char name[12]; snprintf(name, sizeof name, "IDX%08d", i);
+        BUPDIR item = directory(name, 0);
+        assert(!sro_bup_write(dev, &item, NULL, 0));
+    }
+    reload_model();
+    assert(!journal_start() && !journal_select(test_game_id));
+    u8 *slot_before = malloc(sizeof slot_disk), *mems_before = malloc(sizeof mems_disk);
+    BUPDIR *out = malloc(512 * sizeof *out), *before = malloc(512 * sizeof *before);
+    assert(slot_before && mems_before && out && before);
+    memcpy(slot_before, slot_disk, sizeof slot_disk);
+    memcpy(mems_before, mems_disk, sizeof mems_disk);
+    memset(before, 0xa5, 512 * sizeof *before);
+    int capacities[] = {0, 1, 28, 29, maximum - 1, maximum, INT32_MAX};
+    for (unsigned i = 0; i < sizeof capacities / sizeof *capacities; i++) {
+        int count = capacities[i], copies = count < maximum ? count : maximum;
+        memcpy(out, before, 512 * sizeof *out);
+        assert(bup_dir(dev, "", count, count ? out : NULL) ==
+               (count < maximum ? -maximum : maximum));
+        u8 seen[510] = {0};
+        for (int j = 0; j < copies; j++) {
+            int index = -1;
+            assert(sscanf(out[j].file_name, "IDX%d", &index) == 1);
+            assert(index >= 0 && index < maximum && !seen[index]);
+            seen[index] = 1;
+            assert(!out[j].data_size && !memcmp(out[j].comment, "Keep meta!", 10));
+        }
+        assert(!memcmp(out + copies, before + copies,
+                       (512 - copies) * sizeof *out));
+    }
+    assert(!memcmp(slot_disk, slot_before, sizeof slot_disk));
+    assert(!memcmp(mems_disk, mems_before, sizeof mems_disk));
+    printf("PASS selected directory capacity dev=%d entries=%d\n", dev, maximum);
+    free(slot_before); free(mems_before); free(out); free(before);
+}
+
+static void backup_api_initialization(int dev, const char *mode, const char *case_name)
+{
+    journal_state = JOURNAL_LEGACY;
+    initialize();
+    BUPDIR target = directory("TEST0000001", 32);
+    u8 bytes[32]; memset(bytes, 0xe3, sizeof bytes);
+    assert(!sro_bup_write(dev, &target, bytes, 0));
+    reload_model();
+    assert(!journal_start() && !journal_select(test_game_id));
+    fail_header_reply = 1;
+    assert(bup_write(dev, &target, bytes, 0) == BUP_BROKEN);
+    assert(journal_state == JOURNAL_RECOVER);
+
+    _Alignas(4) u8 arena[65536], before[sizeof arena];
+    memset(arena, 0, sizeof arena);
+    u8 *lib = arena + 16, *table = arena + 32768, *cfg = arena + 50000;
+    use_sys_bup = !strcmp(mode, "bios");
+    assert(use_sys_bup || !strcmp(mode, "virtual"));
+    unsigned work_size = use_sys_bup ? 8312 : 44;
+    int allowed = 0;
+    if (!strcmp(case_name, "work")) table = test_work + 0x200;
+    else if (!strcmp(case_name, "worktail")) table = test_work + sizeof test_work - 8192;
+    else if (!strcmp(case_name, "config")) cfg = test_shared + 0x20000;
+    else if (!strcmp(case_name, "library")) lib = test_work + 0x200;
+    else if (!strcmp(case_name, "unalignedwork")) table++;
+    else if (!strcmp(case_name, "unalignedconfig")) cfg++;
+    else if (!strcmp(case_name, "unalignedlib")) lib++;
+    else if (!strcmp(case_name, "tablecfg-exact")) cfg = table;
+    else if (!strcmp(case_name, "tablecfg-tail")) cfg = table + work_size - 2;
+    else if (!strcmp(case_name, "cfgtable-tail")) cfg = table - 10;
+    else if (!strcmp(case_name, "libtable-exact")) table = lib;
+    else if (!strcmp(case_name, "libtable-tail")) table = lib + 16380;
+    else if (!strcmp(case_name, "tablelib-tail")) lib = table + work_size - 4;
+    else if (!strcmp(case_name, "libcfg-exact")) cfg = lib;
+    else if (!strcmp(case_name, "libcfg-tail")) cfg = lib + 16382;
+    else if (!strcmp(case_name, "cfglib-tail")) cfg = lib - 10;
+    else if (!strcmp(case_name, "adjacent")) {
+        lib = table - 16384; cfg = table + work_size; allowed = 1;
+    } else if (!strcmp(case_name, "reversed")) {
+        cfg = arena + 8; table = cfg + 12; lib = table + work_size; allowed = 1;
+    } else if (!strcmp(case_name, "unusedlib")) {
+        assert(!use_sys_bup); lib = table + 1; allowed = 1;
+    } else assert(!"unknown initializer case");
+    memcpy(before, arena, sizeof before);
+    u8 *work_before = malloc(sizeof test_work), *shared_before = malloc(sizeof test_shared);
+    u8 *slot_before = malloc(sizeof slot_disk), *mems_before = malloc(sizeof mems_disk);
+    assert(work_before && shared_before && slot_before && mems_before);
+    memcpy(work_before, test_work, sizeof test_work);
+    memcpy(shared_before, test_shared, sizeof test_shared);
+    memcpy(slot_before, slot_disk, sizeof slot_disk);
+    memcpy(mems_before, mems_disk, sizeof mems_disk);
+    unsigned writes = journal_writes, primaries = primary_writes;
+    u32 pointer_before = test_work_pointer;
+    bup_init(lib, table, cfg);
+    assert(!model_lease && !model_fault);
+    if (!allowed) {
+        assert(journal_state == JOURNAL_OFF);
+        assert(test_work_pointer == pointer_before);
+        assert(journal_writes == writes && primary_writes == primaries);
+        assert(!memcmp(arena, before, sizeof arena));
+        assert(!memcmp(test_work, work_before, sizeof test_work));
+        assert(!memcmp(test_shared, shared_before, sizeof test_shared));
+        assert(!memcmp(slot_disk, slot_before, sizeof slot_disk));
+        assert(!memcmp(mems_disk, mems_before, sizeof mems_disk));
+    } else {
+        assert(journal_state == JOURNAL_READY);
+        assert(*(u32 *)(table + 4) == (u32)(uintptr_t)bup_sel_part);
+        assert(*(u32 *)(table + 8) == (u32)(uintptr_t)bup_format);
+        assert(((BUPCFG *)cfg)[1].unit_id == 2);
+        assert(((BUPCFG *)cfg)[1].partition == 1);
+        assert(!((BUPCFG *)cfg)[2].unit_id);
+        if (!use_sys_bup) {
+            assert(test_work_pointer == (u32)(uintptr_t)table);
+            assert(*(u32 *)table == (u32)(uintptr_t)lib);
+            assert(((BUPCFG *)cfg)[0].unit_id == 1);
+        }
+    }
+    use_sys_bup = 0;
+    assert(!journal_start() && !journal_select(test_game_id));
+    assert(backup_enter());
+    check_save(dev, &target, bytes);
+    assert(command_leave());
+    printf("PASS selected backup initializer dev=%d mode=%s case=%s\n",
+           dev, mode, case_name);
+    free(work_before); free(shared_before); free(slot_before); free(mems_before);
+}
 #endif
 
 int main(int argc, char **argv)
@@ -466,6 +720,22 @@ int main(int argc, char **argv)
     assert(argc == 5);
     const char *failure = argv[4];
 #ifdef SAROO_SAVE_GENERATION
+    if (!strcmp(argv[2], "api-init")) {
+        backup_api_initialization(atoi(argv[1]), argv[3], argv[4]);
+        return 0;
+    }
+    if (!strcmp(argv[2], "api-controls")) {
+        backup_api_controls(atoi(argv[1]));
+        return 0;
+    }
+    if (!strcmp(argv[2], "api-capacity")) {
+        backup_api_directory_capacity(atoi(argv[1]));
+        return 0;
+    }
+    if (!strncmp(argv[2], "api-", 4)) {
+        protected_api_input(atoi(argv[1]), argv[2] + 4, argv[3], argv[4]);
+        return 0;
+    }
     if (!strcmp(argv[2], "ready") || !strcmp(argv[2], "recover") ||
         !strcmp(argv[2], "pending")) {
         protected_write_input(atoi(argv[1]), argv[2], argv[3], argv[4]);

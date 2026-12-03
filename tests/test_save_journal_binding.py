@@ -25,6 +25,12 @@ class SaveJournalBindingTests(unittest.TestCase):
         # The host fixture maps only that hardware read to its test game ID.
         assert source.count(b"0x06000c20") == 1
         source = source.replace(b"0x06000c20", b"((uintptr_t)test_game_id)")
+        # The backup work-table pointer is another SH-2 fixed RAM address.
+        old_work_address = b"#define BUP_WORK_ADDR 0x06000354"
+        assert source.count(old_work_address) == 1
+        source = source.replace(old_work_address,
+                                b"extern u32 test_work_pointer;\n"
+                                b"#define BUP_WORK_ADDR ((uintptr_t)&test_work_pointer)")
         (target / "game_save.c").write_bytes(source)
         for name in ("save_runtime.c", "save_runtime.h", "save_journal_plan.c",
                      "save_journal.h", "save_launch.c", "crc32.c"):
@@ -169,6 +175,71 @@ int command_memcmp(void *, void *, int);
                          "ASAN_OPTIONS": "detect_leaks=0"})
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 self.assertIn("PASS protected input", result.stdout)
+
+    def test_backup_api_rejects_owned_names_outputs_and_payloads(self):
+        for dev in (0, 1):
+            for state in ("ready", "pending"):
+                for location in ("work", "request", "shadow", "root",
+                                 "window", "claims", "blocks"):
+                    for operation in ("stat", "dir-output", "dir-name",
+                                      "read-name", "verify-name", "delete-name",
+                                      "read-output", "verify-input"):
+                        with self.subTest(dev=dev, state=state,
+                                          location=location, operation=operation):
+                            result = subprocess.run(
+                                [str(self.binary), str(dev), "api-" + state,
+                                 location, operation],
+                                capture_output=True, text=True, timeout=90,
+                                env={**os.environ, "UBSAN_OPTIONS": "halt_on_error=1",
+                                     "ASAN_OPTIONS": "detect_leaks=0"})
+                            self.assertEqual(result.returncode, 0,
+                                             result.stdout + result.stderr)
+                            self.assertIn("PASS protected API", result.stdout)
+
+    def test_selected_backup_api_valid_controls(self):
+        for dev in (0, 1):
+            with self.subTest(dev=dev):
+                result = subprocess.run(
+                    [str(self.binary), str(dev), "api-controls", "-", "-"],
+                    capture_output=True, text=True, timeout=90,
+                    env={**os.environ, "UBSAN_OPTIONS": "halt_on_error=1",
+                         "ASAN_OPTIONS": "detect_leaks=0"})
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertIn("PASS selected backup API controls", result.stdout)
+
+    def test_selected_backup_directory_capacity(self):
+        for dev in (0, 1):
+            with self.subTest(dev=dev):
+                result = subprocess.run(
+                    [str(self.binary), str(dev), "api-capacity", "-", "-"],
+                    capture_output=True, text=True, timeout=90,
+                    env={**os.environ, "UBSAN_OPTIONS": "halt_on_error=1",
+                         "ASAN_OPTIONS": "detect_leaks=0"})
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertIn("PASS selected directory capacity", result.stdout)
+
+    def test_selected_backup_initializer_storage_pairs(self):
+        for dev in (0, 1):
+            for mode in ("virtual", "bios"):
+                cases = ["work", "config", "unalignedwork", "unalignedconfig",
+                         "tablecfg-exact", "tablecfg-tail", "cfgtable-tail",
+                         "adjacent", "reversed"]
+                if mode == "bios":
+                    cases += ["worktail", "library", "unalignedlib",
+                              "libtable-exact", "libtable-tail", "tablelib-tail",
+                              "libcfg-exact", "libcfg-tail", "cfglib-tail"]
+                else:
+                    cases.append("unusedlib")
+                for case in cases:
+                    with self.subTest(dev=dev, mode=mode, case=case):
+                        result = subprocess.run(
+                            [str(self.binary), str(dev), "api-init", mode, case],
+                            capture_output=True, text=True, timeout=90,
+                            env={**os.environ, "UBSAN_OPTIONS": "halt_on_error=1",
+                                 "ASAN_OPTIONS": "detect_leaks=0"})
+                        self.assertEqual(result.returncode, 0,
+                                         result.stdout + result.stderr)
+                        self.assertIn("PASS selected backup initializer", result.stdout)
 
 
 if __name__ == "__main__":
