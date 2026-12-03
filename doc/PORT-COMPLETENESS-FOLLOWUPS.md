@@ -1,6 +1,6 @@
 # Private-to-public port completeness follow-ups
 
-These entries close thirty-three selected gaps and identify one duplicate from
+These entries close thirty-four selected gaps and identify one duplicate from
 the private development history.
 The purpose of this ledger is to show what was ported into public `main`,
 including test-only changes. It does not rank findings by whether a current
@@ -20,6 +20,7 @@ commits.
 | 11 | `d2a451fe` | [`33c9796`](https://github.com/papsg/SAROO/commit/33c9796), [`0aecb46`](https://github.com/papsg/SAROO/commit/0aecb46) | Test eight selected save-session scenarios against the actual MCU file owner and FatFs on FAT32/exFAT, including null/empty revocation, initializer admission, legacy capability and key aliases. |
 | 12 | `139fd48f` | [`9470128`](https://github.com/papsg/SAROO/commit/9470128) | Couple the selected menu channel, command gate, MCU dispatcher and foreground loop for rapid selection and progress under busy/error conditions. |
 | 14 | `5b7729cc` | [`ef8d90e`](https://github.com/papsg/SAROO/commit/ef8d90e) | Couple the selected menu launch channel and save session to the actual MCU disc loader, save owner and FatFs for launch, refusal and recovery cases. |
+| 15 | `b57a578a` | [`73e7585`](https://github.com/papsg/SAROO/commit/73e7585) | Pair real FatFs ROM staging and save binding with the selected BIOS launch, late copy and companion callbacks. |
 | 18 | `0b8d2172` | [`5109b25`](https://github.com/papsg/SAROO/commit/5109b252dc2c2ac83f9758bcd442d3c2cb7873a3) | Compile-time admission for the retained file-range marker. |
 | 20 | `b4ba2dbf3` | [`9391405`](https://github.com/papsg/SAROO/commit/9391405fe161f2e50a9f96e99c09f13f66a3fc5a) | The CD file-end test accepts EFLS without requiring PEND. |
 | 27 | `afb17879` | [`b64aa34`](https://github.com/papsg/SAROO/commit/b64aa34) | Exercise the bounded menu preview drain with two previews, partial progress, timer wrap, completion priority and idle/foreign ownership. |
@@ -772,6 +773,37 @@ save-session suite passes all 15 discovered methods under ASan/UBSan.
 The source and generated-input manifests keep the test publicly reproducible.
 These are host filesystem and modeled-command results, not Saturn bus timing,
 physical SD behavior or hardware save qualification.
+
+## Lead 15: companion ROM lifetime across save binding
+
+Adapted from paps-g's private `b57a578ae5d9bd380ee4853926c6121f79890f0c`.
+The coupled host fixture reads a generated 2 MiB companion ROM from FatFs
+through the selected menu file transport, then runs the selected
+`prepare_game_rom`, `bios_cd_cmd`, `jump_copy_code`, `ULTRAMAN_patch` and
+`kof95_handle` bodies alongside the lead 14 menu/save/MCU fixture. The ROM
+source, save request and late copy share their actual relative cartridge
+addresses in the host arena. The test checks every staged byte immediately
+before the late copy, every destination byte afterward, and the untouched
+artwork region. BIOS/CD services, final jumps, bus addresses and the command
+peer are modeled. The optional CDON ROM path returns its ordinary fallback;
+no new CDON recipe is included.
+
+There are 54 FAT32/exFAT cases: three companion IDs across six disc/backup
+modes with complete ROMs, three IDs with missing or one-byte-short files, and
+three IDs whose save recovery fails after a complete ROM stage. The last
+cases must refuse boot, retain the staged ROM, and recover the pending save
+on a fresh selection without changing a neighboring slot. The missing and
+short cases preserve both complete archives. The [Sega Backup Library
+§§2.1–2.3](https://antime.kapsi.fi/sega/files/ST-162-R1-092994.pdf)
+describes the game-facing save operations; companion ROM placement and the
+SAROO handoff are firmware-specific.
+
+Run `python3 -B -m unittest discover -s tests -p test_mcu_save_rom.py -v`
+and repeat with `SAROO_FIRMWARE_SAVE_PROFILE=release`. All three methods and
+54 subcases pass under ASan/UBSan and optimized O2. The separate seven-method
+ROM admission suite and four-method coupled launch suite pass under ASan/UBSan.
+This test-only port does not establish physical cartridge timing, SD behavior,
+BIOS execution or Saturn game compatibility.
 
 ## Lead 38: integrated MCU-handler reset cut points
 
