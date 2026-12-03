@@ -7,6 +7,14 @@ public `main` before its commit. Target builds and host fixtures are not Saturn
 hardware qualification. No USB stack, diagnostic firmware, CDON recipe or
 private build framework is included.
 
+| Audit lead | Public main commit(s) | Private source |
+| --- | --- | --- |
+| 3 | [`0a29227`](https://github.com/papsg/SAROO/commit/0a29227eef4ddfa8233e46fe4dc525b9d3697174) | paps-g `ec0c0e93` |
+| 5 | [`fbb82d8`](https://github.com/papsg/SAROO/commit/fbb82d8561fc2f33de2893cb928c9465a9c17a6a), [`5fbf354`](https://github.com/papsg/SAROO/commit/5fbf354f6e503e0d40835758be23dacbccbf40e6) | paps-g `d5cb72ea` |
+| 16 | [`d3236e1`](https://github.com/papsg/SAROO/commit/d3236e1734a60b8aba214666c96b6935ea26c244) | paps-g `80364f8f` |
+| 17 | [`7e86251`](https://github.com/papsg/SAROO/commit/7e862517cf08ca5dc988170df6ac41fc8b427c07) | paps-g `0b8d2172` |
+| 37 | [`d6882b2`](https://github.com/papsg/SAROO/commit/d6882b2770cedfb21af700e7c8371fce84f642df) | paps-g `39a45215` plus later layout updates |
+
 ## Audit lead 3: reuse the cover header's ID field
 
 Adapted from paps-g private commit `ec0c0e930f145296e5b0f0d07c29a813c528e195`.
