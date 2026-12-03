@@ -142,6 +142,34 @@ int command_memcmp(void *, void *, int);
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("PASS owned read diagnostic fault quarantine", result.stdout)
 
+    def test_protected_write_inputs_refuse_before_recovery_or_mutation(self):
+        for dev in (0, 1):
+            for state in ("ready", "recover", "pending"):
+                for location in ("work", "request", "shadow", "root",
+                                 "window", "claims", "blocks"):
+                    for argument in ("dir", "data"):
+                        with self.subTest(dev=dev, state=state,
+                                          location=location, argument=argument):
+                            result = subprocess.run(
+                                [str(self.binary), str(dev), state, location, argument],
+                                capture_output=True, text=True, timeout=90,
+                                env={**os.environ, "UBSAN_OPTIONS": "halt_on_error=1",
+                                     "ASAN_OPTIONS": "detect_leaks=0"})
+                            self.assertEqual(result.returncode, 0,
+                                             result.stdout + result.stderr)
+                            self.assertIn("PASS protected input", result.stdout)
+
+    def test_private_control_state_cannot_supply_write_payload(self):
+        for dev in (0, 1):
+            with self.subTest(dev=dev):
+                result = subprocess.run(
+                    [str(self.binary), str(dev), "ready", "control", "data"],
+                    capture_output=True, text=True, timeout=90,
+                    env={**os.environ, "UBSAN_OPTIONS": "halt_on_error=1",
+                         "ASAN_OPTIONS": "detect_leaks=0"})
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertIn("PASS protected input", result.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

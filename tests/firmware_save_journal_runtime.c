@@ -394,6 +394,71 @@ static void read_diagnostic_fault(void)
     puts("PASS owned read diagnostic fault quarantine");
     free(bytes);
 }
+
+/* Adapted from paps-g d9ac2b5d: each protected directory or payload input
+ * must be refused before recovery or archive mutation, even with an active
+ * journal. The selected allocator and backup API are compiled above. */
+static void protected_write_input(int dev, const char *state,
+                                  const char *location_name, const char *argument)
+{
+    journal_state = JOURNAL_LEGACY;
+    initialize();
+    BUPDIR neighbor = directory("KEEP0000001", 32);
+    u8 *keep = payload(32, 7);
+    assert(!sro_bup_write(dev, &neighbor, keep, 0));
+    reload_model();
+    assert(!journal_start() && !journal_select(test_game_id));
+    if (!strcmp(state, "pending")) {
+        BUPDIR pending = directory("PEND0000001", 32);
+        u8 bytes[32]; memset(bytes, 0x3c, sizeof bytes);
+        fail_header_reply = 1;
+        assert(bup_write(dev, &pending, bytes, 0) == BUP_BROKEN);
+        assert(journal_state == JOURNAL_RECOVER);
+    } else if (!strcmp(state, "recover")) journal_state = JOURNAL_RECOVER;
+    else assert(!strcmp(state, "ready") && journal_state == JOURNAL_READY);
+
+    u8 *location = !strcmp(location_name, "work") ? test_work + 0x200 :
+                   !strcmp(location_name, "request") ? test_work + 32 :
+                   !strcmp(location_name, "shadow") ? test_shared + 0xff00 :
+                   !strcmp(location_name, "root") ? test_shared + 0x11f00 :
+                   !strcmp(location_name, "window") ? test_shared + 0x22f00 :
+                   !strcmp(location_name, "claims") ? resize_bitmap :
+                   !strcmp(location_name, "blocks") ? (u8 *)resize_blocks :
+                   !strcmp(location_name, "control") ? (u8 *)&bup_dev : NULL;
+    assert(location);
+    BUPDIR target = directory("TEST0000001", 32), *supplied_dir = &target;
+    u8 bytes[32]; memset(bytes, 0xa7, sizeof bytes);
+    u8 *supplied_data = bytes;
+    if (!strcmp(argument, "dir")) {
+        memcpy(location, &target, sizeof target);
+        supplied_dir = (BUPDIR *)location;
+    } else {
+        assert(!strcmp(argument, "data"));
+        memcpy(location, bytes, sizeof bytes);
+        supplied_data = location;
+    }
+
+    u8 *slot_before = malloc(sizeof slot_disk), *mems_before = malloc(sizeof mems_disk);
+    u8 *work_before = malloc(sizeof test_work), *shared_before = malloc(sizeof test_shared);
+    assert(slot_before && mems_before && work_before && shared_before);
+    memcpy(slot_before, slot_disk, sizeof slot_disk);
+    memcpy(mems_before, mems_disk, sizeof mems_disk);
+    memcpy(work_before, test_work, sizeof test_work);
+    memcpy(shared_before, test_shared, sizeof test_shared);
+    BackupState state_before = backup_state;
+    unsigned writes = journal_writes, primaries = primary_writes;
+    assert(bup_write(dev, supplied_dir, supplied_data, 0) == BUP_BROKEN);
+    assert(!model_lease && !model_fault);
+    assert(journal_writes == writes && primary_writes == primaries);
+    assert(!memcmp(slot_disk, slot_before, sizeof slot_disk));
+    assert(!memcmp(mems_disk, mems_before, sizeof mems_disk));
+    assert(!memcmp(test_work, work_before, sizeof test_work));
+    assert(!memcmp(test_shared, shared_before, sizeof test_shared));
+    assert(!memcmp(&backup_state, &state_before, sizeof state_before));
+    printf("PASS protected input dev=%d state=%s location=%s argument=%s\n",
+           dev, state, location_name, argument);
+    free(slot_before); free(mems_before); free(work_before); free(shared_before); free(keep);
+}
 #endif
 
 int main(int argc, char **argv)
@@ -401,6 +466,11 @@ int main(int argc, char **argv)
     assert(argc == 5);
     const char *failure = argv[4];
 #ifdef SAROO_SAVE_GENERATION
+    if (!strcmp(argv[2], "ready") || !strcmp(argv[2], "recover") ||
+        !strcmp(argv[2], "pending")) {
+        protected_write_input(atoi(argv[1]), argv[2], argv[3], argv[4]);
+        return 0;
+    }
     if (!strcmp(argv[3], "diagnostic-fault")) {
         read_diagnostic_fault();
         return 0;
