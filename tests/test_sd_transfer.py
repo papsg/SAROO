@@ -63,7 +63,7 @@ class SDTransferTests(unittest.TestCase):
 
     def invoke(self, scenario):
         result = subprocess.run([str(self.binary), str(scenario)], capture_output=True,
-                                text=True, timeout=10,
+                                text=True, timeout=60 if scenario == 35 else 10,
                                 env={**os.environ, 'UBSAN_OPTIONS': 'halt_on_error=1'})
         self.results.append(dict(scenario=scenario, returncode=result.returncode,
                                  stdout=result.stdout, stderr=result.stderr))
@@ -123,6 +123,9 @@ class SDTransferTests(unittest.TestCase):
 
     def test_multiblock_write_requires_application_acknowledgments(self):
         self.invoke(34)
+
+    def test_every_byte_residue_preserves_payload_guards_and_chunk_failures(self):
+        self.invoke(35)
 
 
 if __name__ == '__main__':

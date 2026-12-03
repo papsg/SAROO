@@ -62,6 +62,9 @@ static std::vector<DataCommand> data_commands;
 static unsigned fail_data_chunk;
 static constexpr u32 active = SDMMC_STA_CPSMACT | SDMMC_STA_DPSMACT;
 static constexpr u32 selected_clock = 0x15004;
+static bool alignment_mode;
+static unsigned alignment_copies, alignment_completed;
+static void complete_alignment_data(void);
 
 static void irq(bool forced = false)
 {
@@ -160,6 +163,7 @@ static void advance(void)
             SDIO->STA.value = SDMMC_STA_CMDREND | SDMMC_STA_DPSMACT | SDMMC_STA_BUSYD0;
             if (age >= 2) SDIO->STA.value |= SDMMC_STA_DTIMEOUT;
         } else {
+            complete_alignment_data();
             SDIO->STA.value = (SDIO->CMD.value & SDMMC_CMD_CMDTRANS) ?
                               SDMMC_STA_DATAEND :
                               (SDIO->CMD.value & 0x300) ? SDMMC_STA_CMDREND : SDMMC_STA_CMDSENT;
@@ -232,6 +236,7 @@ static void printk(const char *, ...)
 }
 
 static u8 span_data[17*512], span_bounce[8*512];
+static u8 alignment_bytes[17*512+1024], card_bytes[17*512+512];
 static u32 span_address;
 static u8 *bulk_data;
 static size_t bulk_size;
@@ -243,8 +248,47 @@ static u32 model_sd_address(u8 *buf)
     return buf == span_data ? span_address : (u32)(uintptr_t)buf;
 }
 
+static u8 *alignment_physical(u32 address, unsigned bytes)
+{
+    if (address >= bulk_address && address - bulk_address <= sizeof alignment_bytes &&
+        bytes <= sizeof alignment_bytes - (address - bulk_address))
+        return alignment_bytes + (address - bulk_address);
+    u32 bounce = (u32)(uintptr_t)span_bounce;
+    assert(address >= bounce && address - bounce <= sizeof span_bounce &&
+           bytes <= sizeof span_bounce - (address - bounce));
+    return span_bounce + (address - bounce);
+}
+
+static void complete_alignment_data(void)
+{
+    if (!alignment_mode || !(SDIO->CMD.value & SDMMC_CMD_CMDTRANS)) return;
+    u32 sector = is_sdhc ? SDIO->ARG.value : SDIO->ARG.value / 512;
+    assert(sector >= 42);
+    unsigned offset = (sector - 42) * 512, bytes = SDIO->DLEN.value;
+    assert(offset <= sizeof card_bytes && bytes <= sizeof card_bytes - offset);
+    assert(SDIO->IDMACTRL.value && !(SDIO->IDMABASE0.value & 3u));
+    u8 *dma = alignment_physical(SDIO->IDMABASE0.value, bytes);
+    if (current == 17 || current == 18) std::memcpy(dma, card_bytes + offset, bytes);
+    else {
+        assert(current == 24 || current == 25);
+        std::memcpy(card_bytes + offset, dma, bytes);
+    }
+    alignment_completed += bytes;
+}
+
+static void *alignment_copy(void *to, const void *from, size_t bytes)
+{
+    if (alignment_mode) {
+        assert(!SDIO->IDMACTRL.value && !(SDIO->STA.value & active));
+        ++alignment_copies;
+    }
+    return std::memcpy(to, from, bytes);
+}
+
 #include "support.inc"
+#define memcpy alignment_copy
 #include "driver.inc"
+#undef memcpy
 osSemaphoreId_t osSemaphoreNew(uint32_t maximum, uint32_t initial, const osSemaphoreAttr_t *)
 {
     assert(maximum == 1 && initial == 0 && !(SDIO->STA.value & active));
@@ -281,6 +325,7 @@ static void setup(void)
     commands.clear(); arguments.clear();
     card_status.clear(); status_reads = remove_after_command = missing_app_ack = 0;
     data_commands.clear(); fail_data_chunk = 0;
+    alignment_mode = false; alignment_copies = alignment_completed = 0;
     SDIO->CLKCR.value = selected_clock; SDIO->POWER.value = 3; RCC->AHB3RSTR.value = RCC_AHB3RSTR_MDMARST;
     for (unsigned i = 0; i < 4; i++) cmd_resp[i] = 0xa0b0c000 + i;
 }
@@ -295,6 +340,54 @@ static void clean(void)
 static void data_fault(u32 flags, osStatus_t wait = osOK)
 {
     fault_command = 17; fault_status = flags; wait_failure = wait;
+}
+
+/* Adapted from paps-g b483124c. Each byte residue is a real destination
+ * pointer in the current driver; synthetic IDMA reads/writes move payloads. */
+static u8 disk_pattern(unsigned i) { return u8(i * 17 + (i >> 8) * 13 + 7); }
+static u8 file_pattern(unsigned i) { return u8(i * 29 + (i >> 8) * 19 + 3); }
+
+static void alignment_case(u32 base, unsigned offset, int count, bool writing,
+                           unsigned failure = 0)
+{
+    setup();
+    alignment_mode = true;
+    bulk_data = alignment_bytes;
+    bulk_size = sizeof alignment_bytes;
+    bulk_address = base;
+    sdbuf = span_bounce;
+    fail_data_chunk = failure;
+    fault_status = SDMMC_STA_DCRCFAIL | SDMMC_STA_DPSMACT;
+    std::memset(alignment_bytes, 0xa5, sizeof alignment_bytes);
+    std::memset(span_bounce, 0x5a, sizeof span_bounce);
+    for (unsigned i = 0; i < sizeof card_bytes; ++i)
+        card_bytes[i] = disk_pattern(i);
+    unsigned begin = 16 + offset, bytes = unsigned(count) * 512;
+    if (writing) for (unsigned i = 0; i < bytes; ++i)
+        alignment_bytes[begin + i] = file_pattern(i);
+    u8 *destination = alignment_bytes + begin;
+    int result = writing ? sd_write_sector(42, count, destination) :
+                           sd_read_sector(42, count, destination);
+    clean();
+    assert((result != 0) == (failure != 0));
+    unsigned transfers = (offset & 3u) ? (unsigned(count) + 7u) / 8u : 1u;
+    assert(data_commands.size() == (failure ? failure : transfers));
+    assert(alignment_completed == (failure ? (failure - 1u) * 4096u : bytes));
+    assert(alignment_copies == ((offset & 3u) ?
+           (writing ? data_commands.size() : data_commands.size() - bool(failure)) : 0));
+    for (unsigned i = 0; i < sizeof alignment_bytes; ++i) {
+        u8 expected = 0xa5;
+        if (i >= begin && i - begin < (writing ? bytes : alignment_completed))
+            expected = writing ? file_pattern(i - begin) : disk_pattern(i - begin);
+        assert(alignment_bytes[i] == expected && "caller payload or guard changed");
+    }
+    for (unsigned i = 0; i < sizeof card_bytes; ++i)
+        assert(card_bytes[i] == (writing && i < alignment_completed ?
+               file_pattern(i) : disk_pattern(i)));
+    for (const auto &transfer : data_commands)
+        assert(!(transfer.dma & 3u));
+    bulk_data = nullptr;
+    alignment_mode = false;
 }
 
 /* Adapted from paps-g bf429abf. Exercise the real command setup and the
@@ -671,6 +764,24 @@ int main(int argc, char **argv)
         clean();
         assert(commands == (std::vector<unsigned>{55, 23, 25, 12}) && sd_pending_write);
 #endif
+    } else if (which == 35) {
+        unsigned cases = 0;
+        for (u32 base : {0x24002000u, 0x61001000u})
+        for (unsigned offset = 0; offset < 512; ++offset)
+        for (int count : {1, 8, 9, 17})
+        for (bool writing : {false, true}) {
+            alignment_case(base, offset, count, writing);
+            ++cases;
+        }
+        for (u32 base : {0x24002000u, 0x61001000u})
+        for (unsigned offset : {1u, 2u, 3u})
+        for (bool writing : {false, true})
+        for (unsigned failure : {1u, 2u}) {
+            alignment_case(base, offset, 17, writing, failure);
+            ++cases;
+        }
+        assert(cases == 8216);
+        std::printf("%u alignment/payload/guard/chunk/error cases pass\n", cases);
     } else assert(!"unknown case");
     std::printf("SD abort case %d passes; ticks=%u resets=%u delays=%u\n", which,tick,resets,delays);
 }

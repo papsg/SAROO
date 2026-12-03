@@ -35,6 +35,19 @@ headroom. All 738 direct compiler frames match the parent. The
 checks model the sector and controller boundaries. Physical DMA
 timing remains unqualified.
 
+The test-depth follow-up adapts the private paps-g `b483124c` alignment
+matrix to the current public SD driver fixture. It executes all 512 byte
+offsets in both direct-memory regions, reads and writes of 1, 8, 9 and 17
+sectors, plus first- and second-chunk IDMA failures at each unaligned
+residue: 8,216 cases. Synthetic IDMA moves actual payload bytes while the
+selected driver controls command arguments, bounce copies and cleanup. Each
+case checks caller and card bytes, guards, aligned DMA bases and the
+completed prefix after failure. The [RM0433 §55.10.18 IDMA address rule](https://www.st.com/resource/en/reference_manual/rm0433-stm32h742-stm32h743-753-and-stm32h750-value-line-advanced-armbased-32bit-mcus-stmicroelectronics.pdf)
+is the hardware reason for the alignment guard. All 26 related transfer/media
+methods pass sanitizer and optimized profiles. A driver variant admitting
+unaligned direct DMA fails the new matrix while healthy command controls
+pass. This port changes tests only; physical SD timing remains unqualified.
+
 ## Share disk read and write retries
 
 Adapted from paps-g `b483124c` (AUD-RES-001). The FatFs entry points
