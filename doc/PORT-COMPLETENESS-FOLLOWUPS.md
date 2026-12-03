@@ -1,6 +1,6 @@
 # Private-to-public port completeness follow-ups
 
-These entries close twenty-three selected gaps and identify one duplicate from the
+These entries close twenty-four selected gaps and identify one duplicate from the
 private development history.
 The purpose of this ledger is to show what was ported into public `main`,
 including test-only changes. It does not rank findings by whether a current
@@ -14,6 +14,7 @@ commits.
 | 4 | `d5cb72ea` | [`67749e5`](https://github.com/papsg/SAROO/commit/67749e5) | The coupled backup/FatFs fixture checks recovery on the next ordinary request, without a test-only file reopen. |
 | 6 | `74999ab0` | [`f35c6b7`](https://github.com/papsg/SAROO/commit/f35c6b7) | The same coupled fixture carries tagged save commands and replies through actual FatFs failure/retry cases. |
 | 8 | `3c773b0d` | [`6fbe3b5`](https://github.com/papsg/SAROO/commit/6fbe3b5) | Independently inspect complete SJR1 record bytes beyond the C decoder and CRC checks. |
+| 10 | `e4fe5cff` | [`fdee486`](https://github.com/papsg/SAROO/commit/fdee486) | Exercise all public backup entries while a transport owns the command lease, and route actual menu formatting through its owned output. |
 | 18 | `0b8d2172` | [`5109b25`](https://github.com/papsg/SAROO/commit/5109b252dc2c2ac83f9758bcd442d3c2cb7873a3) | Compile-time admission for the retained file-range marker. |
 | 20 | `b4ba2dbf3` | [`9391405`](https://github.com/papsg/SAROO/commit/9391405fe161f2e50a9f96e99c09f13f66a3fc5a) | The CD file-end test accepts EFLS without requiring PEND. |
 | 27 | `afb17879` | [`b64aa34`](https://github.com/papsg/SAROO/commit/b64aa34) | Exercise the bounded menu preview drain with two previews, partial progress, timer wrap, completion priority and idle/foreign ownership. |
@@ -539,3 +540,27 @@ and repeat the new method with `SAROO_FIRMWARE_SAVE_PROFILE=release`. All ten
 methods pass under ASan/UBSan; the new position method passes at O2. The
 resolved-file owner rule is SAROO-specific. These synthetic host volumes do
 not qualify physical SD durability, concurrency or game behavior.
+
+## Lead 10: nested backup admission and owned menu formatting
+
+Adapted from paps-g's private `e4fe5cffb6de7d7550ce1fb0baea31d6fdd8da4e`
+fixtures. The selected public command gate and backup wrappers already
+implement lease ownership. The direct-source journal binding now attempts
+all eight public backup operations, save initialization, save command and
+journal start/selection from each owned file or archive transport boundary.
+Each attempt must refuse without modifying caller buffers, save state or
+persisted storage, including publication and replay failure paths. A separate
+fixture compiles the actual selected `Firm_Saturn/printk.c` formatting body
+and checks ordinary versus lease-owned output, a busy transport, truncation
+and console output. These are SAROO ownership rules; the [Sega Backup Library
+§§2.1–2.3](https://antime.kapsi.fi/sega/files/ST-162-R1-092994.pdf) defines
+the game-facing calls, not this cartridge command lease.
+
+Run `python3 -B -m unittest discover -s tests -p test_save_journal_binding.py -v`
+and `python3 -B -m unittest discover -s tests -p test_menu_command_printk.py -v`.
+Repeat the first with `SAROO_SAVE_JOURNAL_PROFILE=release` and the second with
+`SAROO_MENU_PRINTK_PROFILE=release`. All three binding methods and the formatter
+method pass under ASan/UBSan and O2; the three gate-core and one transport
+binding method pass under ASan/UBSan. The journal fixture models the transport
+and storage. The formatter fixture models STM32 output, and neither test
+qualifies physical bus timing, resets, or a game.
