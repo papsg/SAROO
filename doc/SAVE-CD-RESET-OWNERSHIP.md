@@ -72,6 +72,18 @@ profiles pass 208 methods. The GNU MCU App links 64,572 load
 bytes with 964 bytes of ITCM space. Physical event timing and
 game behavior remain unqualified.
 
+The 3 December test-depth follow-up adapts paps-g private `c3bfa9ef`'s
+cross-reader completion case to the current public sector producer and worker
+error exit. It checks all 15 combinations of sector/file/directory ownership
+and seek, read, two short-read, or missing-track failure, both with and without
+a command taking ownership at the final IRQ release. The public completion
+function writes EFLS before clearing the reader, but both operations stay
+inside the same IRQ guard; the new test checks the externally visible state at
+release. The combined input and continuity suites pass 28 methods in both
+sanitizer and optimized profiles. A controlled late-clear mutation fails only
+the preempted case. The HIRQREQ reference above describes the event mask; the
+ownership ordering is a firmware contract tested with modeled scheduling.
+
 ## Keep settled drive state after reader retirement
 
 Adapted from paps-g `218dcb45` (MCU-CDC-036). A queued worker wake
