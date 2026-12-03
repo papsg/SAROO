@@ -81,3 +81,25 @@ Validation at public parent `5fbf354f6e503e0d40835758be23dacbccbf40e6`:
 passes 39 methods. The pinned SH-2 menu build retains 97,160 code/data bytes
 and 7,988 bytes of body margin; the reader's direct compiler frame falls
 44→40 bytes. No runtime throughput or physical CD timing is established.
+
+## Audit lead 17: share CD position decoding
+
+Adapted from paps-g private commit `0b8d21723122169f5934f7d2b64513968aa110cb`.
+The public firmware had already ported the file-range marker, its disjoint-bit
+assertion and the resulting PLAY/SEEK behavior. This follow-up consolidates
+NOCHG, FAD-length ceilings and INDEX boundary selection into the common
+`drive_position` parser. Invalid media returns a sentinel before any track
+pointer is formed. File-work numeric bounds and their disc-default logical
+range remain distinct. Sega [ST-162-062094 §6.2.3(3), printed p. 53](https://antime.kapsi.fi/sega/files/ST-162-062094.pdf#page=41)
+defines the default playback range after file access, and [§8.2.2 No. 2.1,
+printed p. 82](https://antime.kapsi.fi/sega/files/ST-162-062094.pdf#page=70)
+describes PLAY positions. The existing public [CD playback state record](CD-PLAYBACK-STATE.md#use-the-disc-playback-range-after-file-access)
+covers the previously ported behavior.
+
+Validation at public parent `d3236e1734a60b8aba214666c96b6935ea26c244`:
+`PYTHONPATH=tests python3 -B -m unittest test_cdc_drive test_cdc_play_continuity -q`
+passes 79 methods, one skipped; `SAROO_CDC_PROFILE=release` passes 60 drive
+methods, one skipped. The FPGA80-guarded GNU MCU image loads 62,348 bytes,
+24 fewer than its parent. DTCM span remains 51,416 bytes. The direct
+`drive_position` frame rises 12→16 bytes; execution time and game playback
+were not measured.

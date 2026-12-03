@@ -838,13 +838,22 @@ int end_trans(void)
 
 // 0x10 [SR]
 /* Return an exclusive end for end positions, and a sector FAD for starts.
- * Callers handle NOCHG and FAD-length ends separately. Track/index exceptions
- * follow Sega CdcPos 6.3; no caller forms an unchecked track pointer. */
+ * NOCHG resolves the retained logical range, including file-access defaults.
+ * FAD-length ends return a disc ceiling; PLAY applies the length. Invalid media
+ * returns UINT32_MAX. Track/index exceptions follow Sega CdcPos 6.3. */
 static u32 drive_position(u32 position, int ending)
 {
-    u32 leadout = cdb.tracks[cdb.track_num-1].fad_end+1;
+    TRACK_INFO *last = get_track_info(0xffff);
+    if (!last) return 0xffffffffu;
+    if (position == 0xffffff) {
+        if (!(cdb.play_pos_types & PLAY_RANGE_FILE))
+            return ending ? cdb.play_fad_end : cdb.play_fad_start;
+        position = 0;
+    }
+    u32 leadout = last->fad_end+1;
     if (!position) return ending ? leadout : 150;
     if (position & 0x800000) {
+        if (ending) return leadout;
         u32 fad = position & 0x7fffff;
         return fad < 150 ? 150 : fad > leadout ? leadout : fad;
     }
@@ -853,12 +862,13 @@ static u32 drive_position(u32 position, int ending)
     else if (track > (unsigned)cdb.track_num) { track = cdb.track_num; index = 0; }
     if (!index) index = ending ? 99 : 1;
     TRACK_INFO *tk = &cdb.tracks[track-1];
-    if (ending) {
-        if (index < (unsigned)tk->max_index && tk->index_base) return TRACK_INDEX_VALUE(tk, index-1);
-        return tk->fad_end+1;
+    if (!ending) {
+        if (index == 1) return tk->fad_start;
+        index--;
     }
-    if (index <= 1) return tk->fad_start;
-    if (index <= (unsigned)tk->max_index && tk->index_base) return TRACK_INDEX_VALUE(tk, index-2);
+    if (index < (unsigned)tk->max_index && tk->index_base)
+        return TRACK_INDEX_VALUE(tk, index-1);
+    if (ending) return tk->fad_end+1;
     return track < (unsigned)cdb.track_num ? cdb.tracks[track].fad_start : leadout;
 }
 
@@ -885,22 +895,15 @@ int play_cd(void)
     u32 start_pos = ((u32)(cdb.cr1&255)<<16) | cdb.cr2;
     u32 end_pos = ((u32)(cdb.cr3&255)<<16) | cdb.cr4;
     unsigned mode = cdb.cr3>>8;
-    TRACK_INFO *last = get_track_info(0xffff);
-    if (!last) { set_status(STAT_REJECT); return 0; }
     unsigned types = retained_position_type(start_pos, cdb.play_pos_types) |
                      (retained_position_type(end_pos, cdb.play_pos_types >> 2) << 2);
     if (((types | (types >> 2)) & 3) == 3) { set_status(STAT_REJECT); return 0; }
-    u32 leadout = last->fad_end + 1;
-    int file_range = cdb.play_pos_types & PLAY_RANGE_FILE;
-    u32 start = file_range ? 150 : cdb.play_fad_start;
-    u32 end = file_range ? leadout : cdb.play_fad_end;
-    if (start_pos != 0xffffff) start = drive_position(start_pos, 0);
-    if (end_pos != 0xffffff) {
-        if (end_pos & 0x800000) {
-            end = start + (end_pos & 0x7fffff);
-            if (end > leadout) end = leadout;
-        } else end = drive_position(end_pos, 1);
-    }
+    u32 start = drive_position(start_pos, 0);
+    if (start == 0xffffffffu) { set_status(STAT_REJECT); return 0; }
+    u32 end = drive_position(end_pos, 1);
+    /* The position helper supplies the checked disc ceiling for FAD lengths. */
+    u32 length = end_pos - 0x800000;
+    if (length < 0x7fffff && start + length < end) end = start + length;
     if (cdb.play_type) SSLOG(_CDRV, "play_cd: Send PAUSE request!\n");
     if (synchronize_drive(mode & 0x80)) { set_status(STAT_WAIT|cdb.status); return 0; }
     SSLOG(_CDRV, "play_cd: start=%08x end=%08x mode=%02x\n", start_pos, end_pos, mode);
@@ -936,10 +939,11 @@ int seek_cd(void)
     SSLOG(_CDRV, "\nseek_cd: pos=%08x\n", pos);
     int explicit_seek = pos && pos != 0xffffff;
     int home_pause = pos == 0xffffff && cdb.fad == 0xffffffff;
-    if ((explicit_seek || home_pause) && !get_track_info(0xffff)) {
-        set_status(STAT_REJECT); return 0;
+    u32 fad = cdb.fad;
+    if (explicit_seek || home_pause) {
+        fad = drive_position(home_pause ? 0 : pos, 0);
+        if (fad == 0xffffffffu) { set_status(STAT_REJECT); return 0; }
     }
-    u32 fad = explicit_seek ? drive_position(pos, 0) : cdb.fad;
     if (cdb.play_type) SSLOG(_CDRV, "       : Send PAUSE request!\n");
     if (pause_drive()) { set_status(STAT_WAIT|cdb.status); return 0; }
     cdb.status = STAT_PAUSE;
@@ -962,8 +966,8 @@ int seek_cd(void)
     set_report(STAT_BUSY);
     if (!explicit_seek || cdb.repcnt < cdb.max_repeat) return 0;
     if (cdb.play_pos_types & PLAY_RANGE_FILE) {
-        TRACK_INFO *last = get_track_info(0xffff);
-        return !last || cdb.fad < 150 || cdb.fad >= last->fad_end + 1 ? HIRQ_PEND : 0;
+        u32 end = drive_position(0, 1);
+        return end == 0xffffffffu || cdb.fad < 150 || cdb.fad >= end ? HIRQ_PEND : 0;
     }
     return outside_play_range() ? HIRQ_PEND : 0;
 }
