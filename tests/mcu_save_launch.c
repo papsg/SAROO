@@ -194,6 +194,7 @@ complete_no_archive_compare:
     assert(!command_lock && !menu_channel.lock);
 }
 
+#ifndef SAROO_SELECTED_ROM_TEST
 int main(int argc, char **argv)
 {
     assert(argc == 4);
@@ -218,3 +219,4 @@ int main(int argc, char **argv)
     printf("PASS selected launch %s %s\n", argv[2], argv[3]);
     return 0;
 }
+#endif
