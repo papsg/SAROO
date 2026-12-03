@@ -1,6 +1,6 @@
 # Private-to-public port completeness follow-ups
 
-These entries close twenty-six selected gaps, add one partial test expansion,
+These entries close twenty-seven selected gaps, add one partial test expansion,
 and identify one duplicate from the private development history.
 The purpose of this ledger is to show what was ported into public `main`,
 including test-only changes. It does not rank findings by whether a current
@@ -22,6 +22,7 @@ commits.
 | 30 | `6b728c6d` | [`0978859`](https://github.com/papsg/SAROO/commit/0978859) | Sweep resolved archive identity through every first-sector directory position and later cluster positions. |
 | 34 (partial) | `d9ac2b5d` | [`1baf73a`](https://github.com/papsg/SAROO/commit/1baf73a) | Check cached/uncached save-input addresses and initializer extents against independent numeric oracles; the coupled write matrix remains. |
 | 36 | `bc592d82` | [`0bbf76b`](https://github.com/papsg/SAROO/commit/0bbf76b) | Sweep actual console/save request bodies through every reply word and check nested diagnostic-fault quarantine. |
+| 38 | `dfa2f1d1` | [`cd67b05`](https://github.com/papsg/SAROO/commit/cd67b05) | Combine the selected MCU handler and Saturn command gate across reset cut points and inherited requests. |
 | 48 | `b483124c` / AUD-RES-019 | [`2300cde`](https://github.com/papsg/SAROO/commit/2300cded240641a4239959998865be9a88068072) | Register deferred thread-flag processing at its existing ISR producer, not at every thread creation. |
 | 49 | `b483124c` / AUD-RES-023 | [`4af6042`](https://github.com/papsg/SAROO/commit/4af6042958366713f03ca46b97e3c5651f6f921e) | Gate six empty RTX timeout events in the GNU App, with recorder and custom-hook refusal. |
 | 50 | `8da2769d` / AUD-MCU-029 | [`a5b3324`](https://github.com/papsg/SAROO/commit/a5b3324c2792ab77d27d059d74f6964c9417311f) | Preserve the exFAT short-FAT cross-owner write witness and its valid and guard-disabled controls. |
@@ -609,6 +610,25 @@ Repeat with `SAROO_COMMAND_REPLY_PROFILE=release` and
 `SAROO_SAVE_JOURNAL_PROFILE=release`. The reply matrix passes both profiles;
 all four binding methods pass both profiles. These host checks do not qualify
 physical reset timing, cache coherency or a Saturn game.
+
+## Lead 38: integrated MCU-handler reset cut points
+
+Adapted from paps-g's private `dfa2f1d1054fe24b3b09e3e33f08e80f35fa7fd1`.
+The checked-in fixture compiles the selected MCU `ss_cmd_handle` and Saturn
+`command_gate.c` together. It models a CPU reset while an MCU request remains
+active and tests eighteen handler service points, the interval before MCU
+command capture, an active file write, the first new-client admission, and an
+interrupt racing with a new publication. It requires the old request and its
+argument/payload to remain owned until the handler retires it. Sega's
+[SH7604 Hardware Manual §8.4.4, printed page 221](https://antime.kapsi.fi/sega/files/sh7604.pdf#page=237)
+documents `TAS.B`, which the target gate uses for its byte lease. The retained
+FPGA command across a Saturn front-panel reset is the SAROO hardware contract
+being tested; the manual citation does not establish that behavior.
+
+Run `python3 -B -m unittest discover -s tests -p test_menu_command_restart.py -v`
+and repeat with `SAROO_COMMAND_RESTART_PROFILE=release`. All five methods
+pass under ASan/UBSan and O2. The host models bus scheduling and TAS/MMIO; it
+does not qualify physical reset timing or a Saturn game.
 
 ## Lead 10: nested backup admission and owned menu formatting
 
