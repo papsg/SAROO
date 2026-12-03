@@ -29,7 +29,8 @@ class MenuBinBrowserTests(unittest.TestCase):
                  b'SSCMD_LISTDISC', b'SSCMD_SELECT', b'SSCMD_CHECK', b'SSCMD_UPDATE',
                  b'SSCMD_STARTUP', b'SSCMD_LOADDISC', b'SSCMD_LSAVE',
                  b'SELECT_ENTER', b'SELECT_EXIT', b'MENU_ITEMS', b'MS2TICK',
-                 b'PAD_A', b'PAD_B', b'PAD_C', b'PAD_Z', b'BUTTON_DOWN')
+                 b'PAD_A', b'PAD_B', b'PAD_C', b'PAD_Z', b'PAD_UP', b'PAD_DOWN',
+                 b'PAD_LT', b'PAD_RT', b'BUTTON_DOWN')
         definitions = []
         has_browser = b'static void bin_browser(' in raw
         for name in names:
@@ -46,7 +47,8 @@ class MenuBinBrowserTests(unittest.TestCase):
         if has_browser:
             start = raw.index(b'static char *bin_catalog_name(')
             end = raw.index(b'static void fill_selmenu(', start)
-            core = raw[start:end] + function(raw, 'fill_selmenu') + function(raw, 'load_binary_file')
+            core = (raw[start:end] + function(raw, 'fill_selmenu') +
+                    function(raw, 'page_update') + function(raw, 'load_binary_file'))
             start = raw.index(b'enum { BIN_IDLE,')
             selector = b'int select_bins(' if OWNER else b'void select_bins('
             code = core + raw[start:raw.index(selector, start)] + code
@@ -55,8 +57,18 @@ class MenuBinBrowserTests(unittest.TestCase):
         target = Path(tempfile.mkdtemp(prefix='case-', dir=build))
         (target / 'constants.inc').write_bytes(b'\n'.join(definitions) + b'\n')
         (target / 'browser.inc').write_bytes(code)
+        navigation_start = raw.index(b'if(BUTTON_DOWN(ctrl, PAD_UP))',
+                                     raw.index(b'static int sel_handle('))
+        navigation_end = raw.index(b'}else if(BUTTON_DOWN(ctrl, PAD_A)', navigation_start)
+        navigation = (b'static void sel_navigation(int ctrl) {\n'
+                      b'MENU_DESC *menu = &sel_menu;\n'
+                      b'total_disc = LE32((u8 *)IMGINFO_ADDR);\n'
+                      b'total_page = (total_disc + MENU_ITEMS - 1) / MENU_ITEMS;\n'
+                      + raw[navigation_start:navigation_end] + b'}\n}\n')
+        (target / 'navigation.inc').write_bytes(navigation)
         inputs = {'main.c': original_raw, 'main.h': header, 'current-main.h': current, 'mcu-cdc.h': mcu,
                   'constants.inc': (target / 'constants.inc').read_bytes(), 'browser.inc': code,
+                  'navigation.inc': navigation,
                   'menu_bin_browser.c': (ROOT / 'tests/menu_bin_browser.c').read_bytes(),
                   'test_menu_bin_browser.py': Path(__file__).read_bytes()}
         for name, data in inputs.items():
@@ -92,6 +104,9 @@ class MenuBinBrowserTests(unittest.TestCase):
     def test_negotiated_menu_browses_launches_and_restores(self):
         self.case('browse')
 
+    def test_continuous_long_listing_services_input_and_retires_before_exit(self):
+        self.case('slow')
+
     def test_older_or_unsupported_capability_keeps_the_flat_selector(self):
         if OWNER:
             self.skipTest('the opt-in owner requires the negotiated command channel')
@@ -118,6 +133,12 @@ class MenuBinBrowserTests(unittest.TestCase):
 
     def test_path_and_catalog_bounds(self):
         self.case('bounds')
+
+    def test_final_valid_catalog_entry_is_visible_on_partial_last_page(self):
+        self.case('last-page')
+
+    def test_timer_wrap_preserves_listing_owner_until_exit_restores_catalog(self):
+        self.case('wrap-fence')
 
     def test_full_utf8_leaf_retains_neighbors_and_independent_launch_limits(self):
         self.case('utf8')

@@ -78,3 +78,21 @@ catalog bounds. The linked menu has 84,164 code/data bytes, up
 2,112, and a 240-byte saved path in BSS. It retains 21,036 bytes
 of body space. The mailbox and input checks are host models.
 Physical menu and game behavior remain unqualified.
+
+The later test-depth port adapts paps-g `a09e734b` against the current public
+browser source. A continuous 7,000-tick listing checks that input and GIF
+service continue, the slow-read message appears, B queues exit, and the game
+catalog returns only after the pending command retires. A complete 2,559-entry
+catalog checks its partial final page and the selected menu's Up/Down/shoulder
+navigation. A request spanning the 32-bit timer wrap checks that neither the
+ordinary nor the owned command path reuses the mailbox before completion.
+These are project protocol and UI-timer rules; [Sega SMPC User's Manual
+ST-169-R1-072694, §1.1, printed p. 2](https://antime.kapsi.fi/sega/files/ST-169-R1-072694.pdf#page=12)
+provides controller context, not the browser scheduling contract.
+
+All 12 browser methods pass sanitizer and optimized profiles in both standard
+and owned-menu builds (the profile-specific methods are skipped where their
+path is absent). Mutating the catalog capacity, slow-read threshold or
+wrap-safe poll each fails its targeted new case while a relevant older control
+passes. Production code is unchanged; physical input responsiveness remains
+unqualified.

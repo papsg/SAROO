@@ -26,6 +26,8 @@ static u8 catalog_bytes[0x23000], shared[256], sysinfo[0x1000];
 static u32 now;
 static int flat_calls, flat_reads, flat_restores, idle_ticks, gif_ticks;
 static int menu_action, wait_ticks, file_reads, last_error, powers, physical;
+static int slow_mode, slow_input_ticks, slow_status_seen;
+static char status_text[96];
 static const char child[] = "/SAROO/BIN/Tools@Demo";
 static const char leaf[] = "Run" "@" "06008000.bin";
 #define IMGINFO_ADDR ((uintptr_t)catalog_bytes)
@@ -96,7 +98,11 @@ static void file_cache_purge(u32 address, u32 size, int mirrored)
 #endif
 static void draw_menu_frame(MENU_DESC *menu)
 { assert(menu == &sel_menu && menu->num <= MENU_ITEMS && menu->current >= 0); }
-static void menu_status(MENU_DESC *menu, char *message) { assert(menu == &sel_menu && message); }
+static void menu_status(MENU_DESC *menu, char *message)
+{
+    assert(menu == &sel_menu);
+    snprintf(status_text, sizeof(status_text), "%s", message ? message : "");
+}
 static void menu_error(MENU_DESC *menu, char *format, ...)
 {
     assert(menu == &sel_menu);
@@ -110,6 +116,10 @@ static void add_menu_item(MENU_DESC *menu, char *text)
 static int menu_cd_power(MENU_DESC *menu, int on, int wait)
 { assert(menu == &sel_menu && !wait); powers++; physical = on; return 0; }
 static int sel_handle(int ctrl) { (void)ctrl; return 0; }
+static void select_notify(int index)
+{ assert(sel_mode == BIN_FOLDER_MODE); (void)index; }
+static void menu_update(MENU_DESC *menu, int index)
+{ assert(menu == &sel_menu && index >= 0 && index < menu->num); menu->current = index; }
 static void menu_timer(MENU_DESC *menu) { assert(menu == &sel_menu); idle_ticks++; }
 static void gif_timer(void) { gif_ticks++; }
 static void pad_suspend(void) { abort(); }
@@ -129,6 +139,28 @@ static u32 button(u32 bit) { return (bit << 16) | bit; }
 
 static u32 conio_getc(void)
 {
+    if (slow_mode) {
+        assert(++slow_input_ticks < 8000);
+        if (strstr(status_text, "Still reading")) slow_status_seen = 1;
+        if (command_value == SSCMD_BINDIR) {
+            assert(!strcmp((char *)shared + 16, BIN_ROOT));
+#ifdef SAROO_SAVE_GENERATION
+            assert(command_lock && menu_channel.lock);
+#endif
+            if (slow_input_ticks == 7000) {
+                list("Tools@Demo", 1);
+                complete(0);
+            }
+        } else if (command_value == (SSCMD_LISTDISC | SSCMD_SAVE_ACK)) {
+            list("Game", 0);
+            complete(0);
+        }
+        if (slow_input_ticks == 6000) {
+            assert(slow_status_seen);
+            return button(PAD_B);
+        }
+        return 0;
+    }
     switch (menu_action) {
     case 0:
         assert(command_value == (SSCMD_SELECT | SSCMD_SAVE_ACK) && argument == 0x4321);
@@ -183,6 +215,7 @@ static u32 conio_getc(void)
 }
 
 #include "browser.inc"
+#include "navigation.inc"
 
 static void browse(void)
 {
@@ -202,6 +235,29 @@ static void browse(void)
     assert(!strcmp((char *)catalog_bytes + 0x2800, "Game"));
 #ifdef SAROO_SAVE_GENERATION
     assert(!command_lock && !menu_channel.lock && menu_channel.flags == MENU_ENABLED);
+#endif
+}
+
+/* Adapted from paps-g a09e734b: service input and GIF continuously while
+ * a real BIN listing remains in flight, then retire it before exit. */
+static void slow(void)
+{
+    menu_ack = SSCMD_SAVE_ACK;
+    set32(sysinfo + 0x34, BIN_DIRECTORY_VERSION);
+#ifdef SAROO_SAVE_GENERATION
+    menu_channel_init(1);
+#endif
+    slow_mode = 1;
+#ifdef SAROO_SAVE_GENERATION
+    assert(!select_bins());
+#else
+    select_bins();
+#endif
+    assert(slow_input_ticks >= 7000 && slow_status_seen);
+    assert(idle_ticks >= 6990 && gif_ticks == idle_ticks);
+    assert(!command_value && !sel_mode && !strcmp(bin_current_path(), BIN_ROOT));
+#ifdef SAROO_SAVE_GENERATION
+    assert(!command_lock && !menu_channel.lock);
 #endif
 }
 
@@ -342,6 +398,63 @@ static void bounds(void)
     assert(!bin_catalog_name(0, &directory));
 }
 
+/* The final legal catalog slot is visible on the last, partial page. */
+static void last_page(void)
+{
+    memset(catalog_bytes, 0, sizeof(catalog_bytes));
+    strcpy((char *)catalog_bytes + 0x2800, "Demo.bin");
+    strcpy((char *)catalog_bytes + 0x2a00, "Last");
+    set32(catalog_bytes, 2559);
+    for (unsigned i = 0; i < 2558; ++i)
+        set32(catalog_bytes + 4 + 4 * i, 0x2800);
+    set32(catalog_bytes + 4 + 4 * 2558, BIN_DIRECTORY_ENTRY | 0x2a00);
+    sel_mode = BIN_FOLDER_MODE;
+    bin_draw(2559);
+    assert(total_page == 214 && sel_menu.num == MENU_ITEMS);
+    sel_navigation(button(PAD_LT));
+    assert(sel_menu.num == 3 && sel_menu.current == 0);
+    assert(!strcmp(sel_menu.items[2], "2558: /Last"));
+    int directory = 0;
+    assert(!strcmp(bin_catalog_name(2558, &directory), "Last") && directory);
+    sel_navigation(button(PAD_UP));
+    assert(page == 212 && sel_menu.num == MENU_ITEMS && sel_menu.current == 11);
+    sel_navigation(button(PAD_RT));
+    assert(page == 213 && sel_menu.num == 3 && sel_menu.current == 0);
+    sel_navigation(button(PAD_DOWN));
+    sel_navigation(button(PAD_DOWN));
+    assert(sel_menu.current == 2);
+    sel_navigation(button(PAD_DOWN));
+    assert(page == 0 && sel_menu.current == 0);
+    assert(sel_menu.num == MENU_ITEMS && !strcmp(sel_menu.items[0], " 0: Demo.bin"));
+}
+
+/* A pending listing spans the 32-bit timer wrap. Neither owner may retire its
+ * request until the reply arrives; exit then restores the ordinary catalog. */
+static void wrap_fence(void)
+{
+    BIN_BROWSER browser = listing();
+    now = UINT32_MAX - 500;
+    browser.next_poll = now;
+    browser.slow_at = now + MS2TICK(5000);
+    assert(!bin_step(&browser) && browser.phase == BIN_LISTING);
+    assert(command_value == SSCMD_BINDIR && now < 1000);
+    bin_input(&browser, button(PAD_B));
+    assert(browser.leave && command_value == SSCMD_BINDIR);
+    assert(!bin_step(&browser) && browser.phase == BIN_LISTING);
+    list("Tools@Demo", 1);
+    complete(0);
+    assert(!bin_step(&browser) && browser.phase == BIN_WAIT);
+    assert(!bin_step(&browser) && browser.phase == BIN_RESTORING);
+    assert(command_value == (SSCMD_LISTDISC | SSCMD_SAVE_ACK));
+    list("Game", 0);
+    complete(0);
+    assert(bin_step(&browser) && !command_value);
+    assert(!strcmp((char *)catalog_bytes + 0x2800, "Game"));
+#ifdef SAROO_SAVE_GENERATION
+    assert(!command_lock && !menu_channel.lock);
+#endif
+}
+
 /* Adapted from paps-g b6b04d6d: full identities, independent launch limits. */
 static void utf8(void)
 {
@@ -386,6 +499,7 @@ int main(int argc, char **argv)
 {
     assert(argc == 2);
     if (!strcmp(argv[1], "browse")) browse();
+    else if (!strcmp(argv[1], "slow")) slow();
     else if (!strcmp(argv[1], "flat")) flat();
 #if HAS_BIN_BROWSER
     else if (!strcmp(argv[1], "cancel")) cancel();
@@ -396,6 +510,8 @@ int main(int argc, char **argv)
 #endif
     else if (!strcmp(argv[1], "retry")) retry();
     else if (!strcmp(argv[1], "bounds")) bounds();
+    else if (!strcmp(argv[1], "last-page")) last_page();
+    else if (!strcmp(argv[1], "wrap-fence")) wrap_fence();
     else if (!strcmp(argv[1], "utf8")) utf8();
 #endif
     else abort();
