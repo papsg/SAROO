@@ -919,18 +919,18 @@ void load_cover(int index)
     chdr = ip_cache[index];
     if (!chdr) {
         u8 ipbuf[256];
-        char gid[17];
+        char *gid = (char *)ipbuf + 0x20;
         /* Preview already returns a normalized user-data header. A transient
          * read failure must remain retryable, not become a cached absence. */
         if (get_disc_ip(index, ipbuf) < 0) goto unavailable;
         if (memcmp(ipbuf, "SEGA SEGASATURN ", 16)) goto unavailable;
-        memcpy(gid, ipbuf + 0x20, 16);
+        u32 title_hash = cover_title_hash(ipbuf + 0x30);
         gid[16] = 0;
         char *p = strrchr(gid, 'V');
         if (p) *p = 0;
         p = strchr(gid, ' ');
         if (p) *p = 0;
-        chdr = find_cover(gid, cover_title_hash(ipbuf + 0x30));
+        chdr = find_cover(gid, title_hash);
         ip_cache[index] = chdr;
     }
     if (!chdr || (unsigned)chdr > cover_resident || (unsigned)chdr > cover_limit)
