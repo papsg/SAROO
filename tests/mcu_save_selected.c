@@ -220,9 +220,133 @@ static void session_case(const char *kind)
     }
 }
 
+/* Couple the public API's early and late input guards to actual archive I/O.
+ * The exhaustive address/operation cross-product lives in the direct-source
+ * binding test; these cases verify the same boundary on real FatFs media. */
+static void api_case(int dev, const char *state, const char *where, const char *operation)
+{
+    assert(dev == 0 || dev == 1);
+    BUPDIR target = selected_record(1);
+    u8 first[32], changed[32];
+    memset(first, 0x97, sizeof first);
+    memset(changed, 0x45, sizeof changed);
+    journal_state = JOURNAL_LEGACY;
+    assert(!load_savefile((char *)key_a));
+    assert(!bup_format(0) && !bup_format(1));
+    assert(!bup_write(0, &target, first, 0));
+    assert(!bup_write(1, &target, first, 0));
+    assert(!journal_start() && !journal_select(test_game_id));
+
+    int pending = !strcmp(state, "pending");
+    assert(pending || !strcmp(state, "ready"));
+    if (pending) {
+        target.date++;
+        selected_journal_reply_loss = 1;
+        assert(bup_write(dev, &target, changed, 0) == BUP_BROKEN);
+        assert(!selected_journal_reply_loss && journal_state == JOURNAL_RECOVER);
+    }
+    if (!strcmp(operation, "init")) {
+        _Alignas(4) u8 library[16384] = {0}, table[64] = {0};
+        BUPCFG config[3] = {{0}};
+        u8 *work = table;
+        void *cfg = config;
+        u8 *location;
+        if (!strcmp(where, "work")) location = work = JOURNAL_WORK;
+        else if (!strcmp(where, "shadow")) location = cfg = test_shared + 128;
+        else if (!strcmp(where, "overlap")) location = cfg = table;
+        else assert(!"unknown initializer location");
+        u8 before[64]; memcpy(before, location, sizeof before);
+        u32 old_pointer = test_work_pointer;
+        unsigned reads = api_reads, writes = api_writes, sectors = disk_writes;
+        unsigned commands = requests;
+        bup_init(library, work, cfg);
+        assert(journal_state == JOURNAL_OFF && test_work_pointer == old_pointer);
+        assert(!memcmp(before, location, sizeof before));
+        assert(api_reads == reads && api_writes == writes && disk_writes == sectors);
+        assert(requests == commands);
+        assert(!journal_start() && !journal_select(test_game_id));
+        BUPDIR expected = selected_record(pending ? 2 : 1);
+        check_record(dev, &expected, pending ? changed : first);
+        return;
+    }
+    u8 *location;
+    if (!strcmp(where, "work")) location = JOURNAL_WORK + 0x1000;
+    else if (!strcmp(where, "shadow")) location = test_shared + 128;
+    else assert(!"unknown protected location");
+    if (!strcmp(operation, "delete-name")) {
+        assert(!strcmp(where, "work"));
+        memcpy(location, target.file_name, 11);
+    }
+    unsigned reads_before = api_reads, writes_before = api_writes;
+    unsigned sectors_before = disk_writes;
+    unsigned requests_before = requests;
+    u8 before[64]; memcpy(before, location, sizeof before);
+    int early = 0, result;
+    if (!strcmp(operation, "stat")) {
+        early = 1; result = bup_stat(dev, 0, (BUPSTAT *)location);
+    } else if (!strcmp(operation, "dir")) {
+        early = 1; result = bup_dir(dev, target.file_name, 1, (BUPDIR *)location);
+    } else if (!strcmp(operation, "read")) {
+        result = bup_read(dev, target.file_name, location);
+    } else if (!strcmp(operation, "verify")) {
+        result = bup_verify(dev, target.file_name, location);
+    } else if (!strcmp(operation, "delete-name")) {
+        early = 1; result = bup_delete(dev, (char *)location);
+    } else assert(!"unknown API operation");
+    assert(result == (!strcmp(operation, "dir") ? 0 : BUP_BROKEN));
+    if (pending) assert(journal_state == (early ? JOURNAL_RECOVER : JOURNAL_READY));
+    else assert(journal_state == JOURNAL_READY);
+    if (early) {
+        assert(!memcmp(before, location, sizeof before));
+        assert(api_reads == reads_before && api_writes == writes_before &&
+               disk_writes == sectors_before);
+        assert(requests == requests_before);
+    } else if (pending) assert(disk_writes > sectors_before);
+    if (pending && early) assert(!journal_start() && !journal_select(test_game_id));
+    BUPDIR expected = selected_record(pending ? 2 : 1);
+    check_record(dev, &expected, pending ? changed : first);
+}
+
+static void directory_case(int dev)
+{
+    assert(dev == 0 || dev == 1);
+    journal_state = JOURNAL_LEGACY;
+    assert(!load_savefile((char *)key_a));
+    assert(!bup_format(dev));
+    const int maximum = dev ? 448 : 510;
+    for (int i = 0; i < maximum; i++) {
+        BUPDIR entry = selected_record(1);
+        snprintf(entry.file_name, sizeof entry.file_name, "IDX%08d", i);
+        memcpy(entry.comment, "Preserve!", 9);
+        entry.data_size = 0;
+        assert(!bup_write(dev, &entry, NULL, 0));
+    }
+    assert(!journal_start() && !journal_select(test_game_id));
+    const int capacities[] = {0, 1, 28, 29, maximum - 1, maximum, INT32_MAX};
+    BUPDIR out[512], before[512];
+    memset(before, 0xa5, sizeof before);
+    for (unsigned i = 0; i < sizeof capacities / sizeof *capacities; i++) {
+        int capacity = capacities[i];
+        int copies = capacity < maximum ? capacity : maximum;
+        memcpy(out, before, sizeof out);
+        assert(bup_dir(dev, "", capacity, capacity ? out : NULL) ==
+               (capacity < maximum ? -maximum : maximum));
+        u8 seen[510] = {0};
+        for (int j = 0; j < copies; j++) {
+            int index = -1;
+            assert(sscanf(out[j].file_name, "IDX%d", &index) == 1);
+            assert(index >= 0 && index < maximum && !seen[index]);
+            seen[index] = 1;
+            assert(!out[j].data_size && !memcmp(out[j].comment, "Preserve!", 9));
+        }
+        assert(!memcmp(out + copies, before + copies,
+                       (512 - copies) * sizeof *out));
+    }
+}
+
 int main(int argc, char **argv)
 {
-    assert(argc == 4);
+    assert(argc == 4 || argc == 5 || argc == 8);
     disk = fopen(argv[1], "r+b"); assert(disk); fault = "none";
     int exfat = !strcmp(argv[2], "exfat");
     assert(exfat || !strcmp(argv[2], "fat32"));
@@ -235,7 +359,15 @@ int main(int argc, char **argv)
     protocol_shared = malloc(0x1000000); assert(protocol_shared);
     test_save_sysinfo[6] = ARCHIVE_IO_VERSION; latch();
     save_ack = file_ack = archive_ack = SSCMD_SAVE_ACK;
-    session_case(argv[3]);
+    if (argc == 4) session_case(argv[3]);
+    else if (argc == 5) {
+        assert(!strcmp(argv[3], "directory"));
+        directory_case(atoi(argv[4]));
+    }
+    else {
+        assert(!strcmp(argv[3], "api"));
+        api_case(atoi(argv[4]), argv[5], argv[6], argv[7]);
+    }
     require_lock = 0;
     assert(!f_close(&ss_fp) && !f_close(&sm_fp) && !f_mount(NULL, "0:", 0));
     assert(!fclose(disk));

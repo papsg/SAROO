@@ -88,6 +88,39 @@ class SelectedSaveSessionTests(MCUSaveTest):
                     self.assertIn("PASS selected real-FatFs session",
                                   self.run_case((filesystem, kind)))
 
+    def test_protected_api_inputs_with_real_archive_owner(self):
+        for filesystem in ("fat32", "exfat"):
+            for dev in (0, 1):
+                for state in ("ready", "pending"):
+                    for where in ("work", "shadow"):
+                        for operation in ("stat", "dir", "read", "verify"):
+                            with self.subTest(filesystem=filesystem, dev=dev,
+                                              state=state, where=where, operation=operation):
+                                self.assertIn("PASS selected real-FatFs session",
+                                              self.run_case((filesystem, "api", dev,
+                                                             state, where, operation)))
+                    with self.subTest(filesystem=filesystem, dev=dev,
+                                      state=state, operation="delete-name"):
+                        self.assertIn("PASS selected real-FatFs session",
+                                      self.run_case((filesystem, "api", dev, state,
+                                                     "work", "delete-name")))
+
+    def test_invalid_initializer_keeps_pending_archive_recoverable(self):
+        for filesystem in ("fat32", "exfat"):
+            for dev in (0, 1):
+                for where in ("work", "shadow", "overlap"):
+                    with self.subTest(filesystem=filesystem, dev=dev, where=where):
+                        self.assertIn("PASS selected real-FatFs session",
+                                      self.run_case((filesystem, "api", dev,
+                                                     "pending", where, "init")))
+
+    def test_complete_directory_capacity_survives_primary_owner(self):
+        for filesystem in ("fat32", "exfat"):
+            for dev in (0, 1):
+                with self.subTest(filesystem=filesystem, dev=dev):
+                    self.assertIn("PASS selected real-FatFs session",
+                                  self.run_case((filesystem, "directory", dev)))
+
 
 if __name__ == "__main__":
     unittest.main()
