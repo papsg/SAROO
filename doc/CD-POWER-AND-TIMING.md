@@ -43,6 +43,15 @@ preceding fixture failed to compile. The SMPC citations above continue to
 describe the production command contract; these host checks do not qualify
 physical drive timing.
 
+The 3 December test-depth follow-up adapts the complete-memory power case from
+paps-g private `ce4de2ff`. Across six boot modes and six error returns, the
+host fixture checks that a failed virtual takeover leaves all mapped high RAM,
+low RAM and temporary boot bytes intact, then allows a successful retry.
+Both host profiles pass all 16 boot and initialization methods. A controlled
+variant that ignores the CDOFF error fails the new whole-memory case while the
+healthy boot control passes. The SMPC references above establish the command
+contract; the memory-preservation rule is the menu's own launch contract.
+
 ## Bound a stalled game sector read
 
 Adapted from the game-facing portion of paps-g `63e0e2b4` (SATURN-CD-003).

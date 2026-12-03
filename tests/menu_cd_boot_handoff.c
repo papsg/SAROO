@@ -16,6 +16,7 @@ static u8 before_high[sizeof high], before_low[sizeof low], before_tmp[sizeof te
 static int use_sys_bup, use_sys_load, disc_type;
 static int failure, error, enforce_publication, expected_type;
 static int calls[16], call_count, pads_suspended;
+static int power_result, power_calls;
 static const int types[]={0,2,4,0x80,0x82,0x84};
 static const int errors[]={-3,-5,-6};
 
@@ -51,11 +52,13 @@ static void reset(int type, int fail, int result)
     memset(temporary,0x3c,sizeof temporary);
     expected_type=type; failure=fail; error=result;
     call_count=0; enforce_publication=0; pads_suspended=0;
+    power_result=power_calls=0;
     use_sys_bup=use_sys_load=disc_type=-1;
     snapshot();
 }
 static void printk(const char *format, ...) { (void)format; }
-static __attribute__((unused)) int cdblock_off(void) { return 0; }
+static __attribute__((unused)) int cdblock_off(void)
+{ assert(!call_count);++power_calls;return power_result; }
 static int my_bios_loadcd_init(void) { return operation(INIT); }
 static int my_bios_loadcd_read(void) { return operation(IP); }
 static int prepare_game_rom(const char *id)
@@ -186,6 +189,24 @@ static void late(int retry)
         }
     }
 }
+/* Adapted from paps-g ce4de2ff. A failed virtual takeover must leave the
+ * whole boot workspace untouched; the same launch can succeed on retry. */
+static void power(void)
+{
+    for(unsigned t=0;t<sizeof types/sizeof *types;++t) for(int e=-1;e>=-6;--e) {
+        reset(types[t],-1,0);power_result=e;
+        if(types[t]&0x7f) {
+            assert(bios_cd_cmd(types[t])==37 && !power_calls);
+            sequence(PAD_RESUME);
+        } else {
+            assert(bios_cd_cmd(types[t])==e && power_calls==1 && !call_count);
+            unchanged();
+            power_result=0;enforce_publication=1;
+            assert(bios_cd_cmd(types[t])==37 && power_calls==2);
+            sequence(PAD_RESUME);
+        }
+    }
+}
 int main(int argc, char **argv)
 {
     assert(argc==2);
@@ -194,6 +215,7 @@ int main(int argc, char **argv)
     else if(!strcmp(argv[1],"late")) late(0);
     else if(!strcmp(argv[1],"publication")) healthy(1);
     else if(!strcmp(argv[1],"retry")) late(1);
+    else if(!strcmp(argv[1],"power")) power();
     else assert(0);
     return 0;
 }

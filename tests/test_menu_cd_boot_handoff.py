@@ -83,6 +83,9 @@ class MenuCDBootHandoffTests(unittest.TestCase):
     def test_a_later_attempt_can_complete_after_late_failure(self):
         self.scenario('retry')
 
+    def test_failed_power_takeover_preserves_all_boot_memory_and_can_retry(self):
+        self.scenario('power')
+
 
 if __name__ == '__main__':
     unittest.main()
