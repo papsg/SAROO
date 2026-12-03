@@ -151,6 +151,9 @@ class CDDriveTests(unittest.TestCase):
     def test_original_drive_commands_retire_without_virtual_dispatch(self):
         self.run_case(44)
 
+    def test_original_drive_mask_preserves_all_pending_event_patterns(self):
+        self.run_case(59)
+
     @unittest.skipUnless(shutil.which('iverilog') and shutil.which('vvp'), 'requires Icarus Verilog')
     def test_original_drive_shadow_request_and_mcu_mask_through_fpga(self):
         mask = int(re.search(r'^shadow mask=(\d+)$', self.run_case(45), re.M)[1])

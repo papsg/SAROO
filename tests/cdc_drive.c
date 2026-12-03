@@ -1306,6 +1306,23 @@ static void original_drive_mask(void)
     printf("shadow mask=%u\n", (unsigned)hirq);
 }
 
+/* Adapted from paps-g 4e024188: the FPGA set-mask port must preserve every
+ * preexisting event pattern while a disabled virtual drive retires a command. */
+static void original_drive_all_pending_masks(void)
+{
+    ready();
+    ss_control=0;
+    cdb.cr1=0x7500;
+    CDBLOCK before=cdb;
+    for (unsigned flags=0;flags<=0xffff;++flags) {
+        hirq=(u16)flags;
+        cdc_cmd_process();
+        assert(hirq==HIRQ_CMOK && !hirq_clear);
+        assert(((u16)flags | hirq)==((u16)flags | HIRQ_CMOK));
+        assert(!memcmp(&before,&cdb,sizeof cdb));
+    }
+}
+
 static void replace_retained_request(void)
 {
     assert(!irq_depth && cdb.play_type == PLAYTYPE_SECTOR);
@@ -1712,6 +1729,7 @@ int main(int argc,char **argv)
     case 56:unsupported_commands();break;
     case 57:subrw_session_lifetimes();break;
     case 58:full_index_boundaries();break;
+    case 59:original_drive_all_pending_masks();break;
     }
     free(media);puts("pass: actual drive commands, helpers and worker fragments");return 0;
 }

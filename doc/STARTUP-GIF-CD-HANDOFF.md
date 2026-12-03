@@ -83,6 +83,16 @@ GNU MCU App links 64,460 load bytes with 1,076 bytes of ITCM
 space. Physical bus timing and cold-start game behavior remain
 unqualified.
 
+The 3 December test-depth follow-up adapts paps-g private `4e024188`'s
+all-pattern register check. It runs the disabled-drive command through the
+selected dispatcher for all 65,536 pending HIRQ masks and verifies that only
+CMOK is written for FPGA set-mask combination. The complete drive suite passes
+60 methods in both sanitizer and optimized profiles (one optional RTL check
+skipped). A controlled variant that mishandles one pending mask fails this new
+case while the prior 1,024 opcode/control cases still pass. The HIRQREQ
+reference above describes the register; this host test does not qualify the
+physical bus timing.
+
 ## Protect an unanswered menu CD command
 
 Adapted from paps-g `b782c9b7` (SATURN-CD-003). The menu checks
