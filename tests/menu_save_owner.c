@@ -45,11 +45,35 @@ static volatile u16 mcu_command, mcu_argument;
 #undef SS_CMD
 #undef SS_ARG
 static unsigned requests, purges, peer_fault;
+#ifdef SAROO_SELECTED_SAVE_TEST
+static void dispatch_save(void);
+static int selected_journal_reply_loss;
+#endif
 static volatile u16 *command_register(void)
 {
     if (mcu_command) {
         requests++;
-        if (peer_fault != 1) command();
+        if (peer_fault != 1) {
+#ifdef SAROO_SELECTED_SAVE_TEST
+            unsigned op = mcu_command & ~SSCMD_SAVE_ACK;
+            if (op == SSCMD_SSAVE || op == SSCMD_SMEMS || op == SSCMD_LMEMS ||
+                op == SSCMD_LSAVE) dispatch_save();
+            else {
+                int lose_reply = selected_journal_reply_loss && op == SSCMD_FILEWR &&
+                    *(u32 *)(TMPBUFF_ADDR + 0x00) == 0 &&
+                    *(u32 *)(TMPBUFF_ADDR + 0x04) == 512 &&
+                    !strcmp((char *)(TMPBUFF_ADDR + 0x10), "/SAROO/SAVEJRN.BIN");
+                command();
+                if (lose_reply) {
+                    assert(mcu_argument == SSCMD_SAVE_ACK);
+                    selected_journal_reply_loss = 0;
+                    mcu_argument = (u16)-FR_DISK_ERR;
+                }
+            }
+#else
+            command();
+#endif
+        }
         if (peer_fault == 1 || peer_fault == 2) mcu_argument = mcu_command = 0;
         if (peer_fault == 3) { mcu_argument = SSCMD_SAVE_ACK | 1; mcu_command = 0; }
         if (peer_fault == 4) *(u32 *)(TMPBUFF_ADDR + 4) -= 1;
@@ -340,6 +364,7 @@ static void check_owner_ram(unsigned device)
     free(memory);
 }
 
+#ifndef SAROO_SELECTED_SAVE_TEST
 int main(int argc,char **argv)
 {
     assert(argc==5); unsigned device=atoi(argv[4]); assert(device<2);
@@ -375,3 +400,4 @@ int main(int argc,char **argv)
     assert(!fclose(disk)); free(protocol_shared);free(slot_before);free(mems_before);
     puts("PASS paired menu/MCU owner transport and complete archives");
 }
+#endif
