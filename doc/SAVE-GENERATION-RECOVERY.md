@@ -830,3 +830,37 @@ replay are SAROO-defined behavior. Host fault injection and successful target
 links do not prove physical power-loss ordering, SD controller persistence,
 dual-CPU timing, Saturn startup, save behavior in games or a safe field
 upgrade. The firmware has not been installed or tested on a Saturn.
+
+## Optional backup checksum safety (SSR-062)
+
+The optional `BUP_CHECK` logger in `game_save.c` now assembles each checksum
+word from two payload bytes. For an odd final byte, it uses that byte as the
+high half and zero as the absent low half. This keeps SAROO's existing
+big-endian word-sum convention while avoiding an out-of-bounds or unaligned
+halfword read. The zero-padding convention belongs to this diagnostic; Sega
+does not prescribe this checksum.
+
+This direct-source port retains **paps-g**'s private fix `3cf8b2c3` and adapts
+its host regression to the public source layout. Sega's [Backup Library §2.3,
+functions No. 5–6, printed pp. 45–46](https://antime.kapsi.fi/sega/files/ST-162-R1-092994.pdf#page=50)
+specifies byte-addressed save data and its size. The [SH7604 Hardware Manual
+§2.2.2, printed p. 18](https://antime.kapsi.fi/sega/files/sh7604.pdf#page=34)
+requires aligned word accesses. The existing standard Makefile does not enable
+`BUP_CHECK`, so its menu image is byte-identical before and after this change.
+
+Reproduce with `python3 -B -m unittest tests.test_menu_backup_checksum -v`.
+The test extracts the actual checksum and
+block-access bodies and checks read/write extents, four payload alignments,
+both diagnostic selections and 4,100 checksum vectors with sanitizers. On the
+prior public source, odd extents and unaligned buffers fail under ASan/UBSan;
+the corrected source passes. A standard SuperH menu build and a separate
+`BUP_CHECK` SuperH menu build both link; the enabled checksum disassembly uses
+byte payload loads. The two standard menu images are byte-identical at
+SHA-256 `ad013b61287f1a21536657f6f214225972fc9714b8d606775ac31c7762b3f311`;
+the enabled menu also fits its 488,770-byte image. These host and static target
+checks do not qualify Saturn execution or physical save storage.
+
+At this checkpoint the broader `check-firmware-save` group has one pre-existing
+test-fixture compile failure: `test_firmware_save_boot.py` extracts unmatched
+`#endif` lines from unchanged launch sources. The same failure occurs against
+the pre-port source snapshot; the other 34 test methods pass.

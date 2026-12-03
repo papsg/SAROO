@@ -151,6 +151,7 @@ check-menu-binary:
 	$(PYTHON) -B -m unittest discover -s . -p test_menu_binary_bounds.py -v
 
 check-firmware-save:
+	$(PYTHON) -B -m unittest discover -s . -p test_menu_backup_checksum.py -v
 	$(PYTHON) -B -m unittest discover -s . -p 'test_firmware_save*.py' -v
 	$(PYTHON) -B -m unittest discover -s . -p test_save_ack.py -v
 

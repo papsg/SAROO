@@ -318,11 +318,15 @@ static int chksum(u8 *data, int size)
 {
 	int sum = 0;
 
-	while(size>0){
-		sum += *(u16*)data;
+	/* Preserve the SH-2 big-endian word sum without requiring alignment or
+	 * reading beyond an odd byte extent. The absent final low byte is zero. */
+	while(size>=2){
+		sum += (data[0]<<8) | data[1];
 		size -= 2;
 		data += 2;
 	}
+	if(size>0)
+		sum += data[0]<<8;
 
 	return sum;
 }
