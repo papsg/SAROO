@@ -4947,9 +4947,14 @@ FRESULT f_sync (
 				}
 				if (res == FR_OK) {
 					DIR dj;
+#if FF_USE_LFN == 2
+					/* Existing-object sync needs raw entries, not a decoded name. */
+					BYTE dbuf[MAXDIRB(FF_MAX_LFN)];
+					fs->dirbuf = dbuf;
+#else
 					DEF_NAMBUF
-
 					INIT_NAMBUF(fs);
+#endif
 					res = load_obj_xdir(&dj, &fp->obj);	/* Load directory entry block */
 					if (res == FR_OK) {
 						fs->dirbuf[XDIR_Attr] |= AM_ARC;				/* Set archive attribute to indicate that the file has been changed */

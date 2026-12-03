@@ -54,3 +54,37 @@ exactly the pre-port image. Nine existing directory/unlink methods
 also pass. The GNU build is qualification only; the original MDK image
 and physical Saturn behavior were not tested, and this optional exFAT
 mode is not enabled in standard firmware.
+
+## Optional exFAT synchronization workspace (audit lead 44)
+
+Adapted from paps-g's private
+`b483124c23bd33a5128981eff36aeb21306622cf`, the
+[current FatFs `f_sync`](../Firm_MCU/FatFS/ff.c) uses only the raw exFAT
+directory-entry buffer when `FF_USE_LFN == 2`. Synchronizing an existing
+file does not decode its name. Other LFN modes keep their previous
+workspace path. The selected App remains FAT32-only; the BootLoader
+selects LFN1, so neither selected path enters this new branch.
+
+For the optional App exFAT profile, a current-source Arm GNU 14.3.Rel1
+`-mcpu=cortex-m7 -mthumb -Os -fstack-usage` compile measures the direct
+`f_sync` frame at **1,224 bytes before and 712 after**, a 512-byte saving.
+Build copies of the parent `83dbe68` and current `ff.c` with the same
+`ff.h`, `ffconf.h` and `diskio.h`, defining
+`SAROO_FAT32_ONLY=0` to reproduce that comparison. This is a direct
+compiler frame, not a whole-task stack bound.
+
+Five existing `FatFsSeekTests` methods pass in both ASan/UBSan and
+optimized profiles: valid UTF-8 names after remount, failed directory
+write, failed device sync, failed close and clean sync. Each exercises
+both FAT32 and exFAT; the close case tests two failure modes. Run them
+from the public root with `PYTHONPATH=tests python3 -B -m unittest -v`
+and the matching `test_fatfs_seek.FatFsSeekTests.test_*` names in
+[the runner](../tests/test_fatfs_seek.py), then repeat with
+`SAROO_FIRMWARE_SAVE_PROFILE=release`.
+
+Arm-GNU preprocessed App FAT32 and BootLoader exFAT sources are
+byte-identical before and after the change. A fresh selected GNU App
+link passes with the same 60,060-byte flat image and SHA-256
+`4b5e04e4f924cc8ccdb0e343a482f637a46f24ac53a9b01ec9e361cf0ae0e8af`
+as the parent. These host checks do not qualify a newly enabled exFAT
+firmware profile or physical storage behavior.
