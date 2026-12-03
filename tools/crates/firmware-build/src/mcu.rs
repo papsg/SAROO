@@ -264,7 +264,7 @@ fn verify_vectors(elf: &[u8], names: &[String], symbols: &BTreeMap<String, u32>)
 // GNU ELF32 PT_LOAD physical addresses are the flash load addresses, including
 // the DTCM .data initializer's ITCM address. Reconstruct objcopy's complete
 // flat output independently from the ELF bytes, including zero-filled gaps.
-fn verify_flat_load_image(elf: &[u8], flat: &[u8]) -> Result<usize> {
+pub(super) fn verify_flat_load_image(elf: &[u8], flat: &[u8]) -> Result<usize> {
     if elf.get(..7) != Some(b"\x7fELF\x01\x01\x01")
         || elf.get(18..20) != Some(&40u16.to_le_bytes())
         || flat.is_empty()

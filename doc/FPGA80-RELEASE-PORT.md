@@ -104,3 +104,36 @@ and records revision 128. Its linked ARM disassembly loads both FPGA register
 halfwords, compares them to `5253` and `1280`, and branches to the error LED
 before the menu path when either differs. These are host build checks, not
 hardware qualification.
+
+## Read-only MCU80/menu pairing (audit lead 71)
+
+The public `firmware-build inspect-pair` command adapts the private
+`saroo-build --inspect` idea from paps-g's
+`9e536dcbabfff08231f8f64a5ddbafaad2b88d06`. It checks that the ordinary
+menu and the explicitly guarded MCU80 App succeeded at one clean public
+source revision. It rehashes all selected source files and staged SDK inputs,
+checks the MCU compiler command includes the FPGA80 guard, requires the same
+reviewed overlay protocol version on both sides, reconstructs the
+MCU's flat load bytes from its ELF, and repeats the menu resource check from
+the retained ELF, image and font. It rejects stale or changed receipts and
+relevant receipt fields and artifacts. The command only reads the supplied
+build directories and source tree; its result always says `installable: false`
+and reports that no FPGA image is included.
+Both builds must be regenerated after any public commit, since the inspector
+binds their receipts to the checkout's current revision; uncommitted selected
+firmware-source changes also refuse.
+
+The pinned Yaul Docker image was present locally by immutable image ID but
+not by its old registry-qualified name. The menu builder now uses that same
+immutable ID with `--pull=never`, allowing offline builds without changing the
+compiler image. This is the narrow build prerequisite for exercising the
+pair inspector.
+
+Validation on 3 December 2026: all 27 binary unit tests pass. Fresh GNU App
+and menu builds from public `d207ed3` pass the inspector with 169 MCU and 52
+menu input pins, a 60,136-byte MCU image and 488,770-byte menu image. A stale
+menu receipt, a same-size menu-image mutation, a changed revision field, a
+same-size MCU-image mutation and a changed staged MCU source each refuse.
+The output's artifact hashes bind that **host pair** only. The FPGA80 HDL
+source, FPGA image, guarded flash method, external timing and Saturn behavior
+remain unqualified; this is not a downloadable firmware release.

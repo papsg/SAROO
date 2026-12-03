@@ -14,6 +14,8 @@ mod fpga;
 #[cfg(unix)]
 mod mcu;
 #[cfg(unix)]
+mod pair;
+#[cfg(unix)]
 mod preservation;
 #[cfg(unix)]
 mod rtos;
@@ -23,8 +25,10 @@ mod stm32;
 mod vandal;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+// The retained image has this exact local ID; its original registry-qualified
+// name is absent from the offline Docker store, and --pull=never must work.
 const IMAGE: &str =
-    "ijacquez/yaul@sha256:b6d272204767cd0a734139dd3a2ab298ef5912fb7b7224b78e6d9fac1a7825a6";
+    "sha256:b6d272204767cd0a734139dd3a2ab298ef5912fb7b7224b78e6d9fac1a7825a6";
 const PREFIX: &str = "/opt/tool-chains/sh2eb-elf/bin/sh2eb-elf-";
 
 fn fail<T>(message: &str) -> Result<T> {
@@ -472,6 +476,7 @@ fn run() -> Result<()> {
         println!("firmware-build preservation --repo REFERENCE --against SNAPSHOT.json --out UNUSED-DIRECTORY\nRead-only tracked-byte/Git-state comparison. Output must be outside the reference and its Git directories; never changes or locks the reference.");
         println!("firmware-build mcu --repo REPOSITORY --out tests/build/UNUSED-DIRECTORY --toolchain ARM-GNU-ROOT --cmsis CMSIS-ROOT --stm32 DEVICE-INCLUDE --rtx CMSIS-RTOS2 [--no-lto] [--boot-object] [--required-fpga80]\nOffline GNU App compile/link with LTO by default; optional FPGA80 startup guard; never installs firmware.");
         println!("firmware-build inspect-mcu-image --elf QUALIFICATION.elf --image QUALIFICATION.bin\nRead-only bounded ELF-to-flat-image byte check for retained GNU App artifacts.");
+        println!("firmware-build inspect-pair --repo REPOSITORY --mcu MCU_BUILD_DIR --menu MENU_BUILD_DIR\nRead-only MCU80/menu source and artifact consistency check. Does not include or qualify an FPGA image for installation.");
         println!("firmware-build stm32-check --repo REPOSITORY --out tests/build/UNUSED-DIRECTORY --toolchain ARM-GNU-ROOT --cmsis CMSIS-ROOT --stm32 DEVICE-INCLUDE --case version|sdram|qspi|ccr5|dac|ethernet|dma2d|exti|hsem|jpeg|ltdc|sai|timer_modes|lptim|hrtim|timer_burst|timer_ocref --provider selected|original --mode contract|control|alias\nCompile the selected or pinned raw STM32 headers with the original App include order. Alias mode applies only to version. Never accesses devices.");
         println!("firmware-build rtos-check --repo REPOSITORY --out tests/build/UNUSED-DIRECTORY --toolchain ARM-GNU-ROOT --cmsis CMSIS-ROOT --stm32 DEVICE-INCLUDE --rtx CMSIS-RTOS2 --case delay|queue|timer|pool|pool-free|message|message-get|event|retire|syscounter|thread-flags [--baseline] [--lto] [--archive]\nPool/pool-free/message/message-get/event/retire/thread-flags: [--atomic=0|1]\nPool: [--phase=release|allocate|masked|after]\nPool-free: [--scenario=admission|last-slot|no-waiter|waiters] [--old-free]\nMessage: [--scenario=reuse|waiters|walk|space|admission|last-slot|receiver] [--old-space] [--omit-walk-invalidation] [--old-put]\nMessage-get: [--scenario=full|batch|gap] [--get-variant=parent|waiter-only|no-window-guard]\nEvent: [--scenario=single|waiters|nested|legacy] [--ignore-event-refusal]\nSyscounter: [--mode=0..10]\nThread-flags: [--scenario=normal|paired]\nRetire: real event callback/blocked-waiter checks at slot release\nActual RTX API/SVC/kernel contracts in local QEMU; never accesses SAROO.");
         println!("firmware-build fpga --repo REPOSITORY --out tests/build/UNUSED-DIRECTORY --quartus QUARTUS-ROOT\nOffline original FPGA project build with cached Quartus 25.1 and a pinned local runtime; never programs a device.");
@@ -488,6 +493,17 @@ fn run() -> Result<()> {
         return mcu::inspect_image(Path::new(&args[2]), Path::new(&args[4]));
         #[cfg(not(unix))]
         return fail("MCU image inspection requires a Unix host");
+    }
+    if args.len() == 7
+        && args[0] == "inspect-pair"
+        && args[1] == "--repo"
+        && args[3] == "--mcu"
+        && args[5] == "--menu"
+    {
+        #[cfg(unix)]
+        return pair::inspect(Path::new(&args[2]), Path::new(&args[4]), Path::new(&args[6]));
+        #[cfg(not(unix))]
+        return fail("Paired artifact inspection requires a Unix host");
     }
     if args.len() == 7
         && args[0] == "preservation"
@@ -683,7 +699,9 @@ mod tests {
     }
     #[test]
     fn pins_cached_image_and_checks_font_extent() {
-        assert_eq!(IMAGE.split("@sha256:").nth(1).unwrap().len(), 64);
+        let id = IMAGE.strip_prefix("sha256:").unwrap();
+        assert_eq!(id.len(), 64);
+        assert!(id.bytes().all(|byte| byte.is_ascii_hexdigit()));
         let mut elf = vec![0; 52];
         elf[..6].copy_from_slice(b"\x7fELF\x01\x02");
         elf[19] = 42;

@@ -817,3 +817,16 @@ The inspector admits bounded regular files only and prints their hashes,
 segment count and comparison result as JSON. It checks byte consistency of
 the supplied pair, not its source revision, compiler provenance, menu pairing
 or hardware suitability.
+
+Check a guarded MCU80 App and ordinary menu built from the same current,
+clean public source revision:
+
+```sh
+tools/target/debug/firmware-build inspect-pair --repo "$PWD" \
+  --mcu tests/build/MCU80-CANDIDATE --menu tests/build/MENU-CANDIDATE
+```
+
+The command rechecks staged source pins and both output images. Its output
+always reports `installable: false`: an FPGA80 image, safe flash admission and
+hardware checks are separate. See the
+[pairing record](../doc/FPGA80-RELEASE-PORT.md#read-only-mcu80menu-pairing-audit-lead-71).

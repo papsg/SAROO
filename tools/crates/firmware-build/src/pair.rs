@@ -1,0 +1,247 @@
+//! Read-only consistency check for independently built public MCU80 and menu artifacts.
+//! It does not inspect, package, flash, or qualify an FPGA image.
+use super::{capture, fail, mcu, resources, sha, Result};
+use serde_json::{json, Value};
+use std::{
+    collections::BTreeSet,
+    fs,
+    path::{Component, Path, PathBuf},
+    process::Command,
+};
+
+fn regular(path: &Path, limit: u64) -> Result<Vec<u8>> {
+    let meta = path.symlink_metadata()?;
+    if !meta.file_type().is_file() || meta.len() == 0 || meta.len() > limit {
+        return fail("Pair input is not a bounded, nonempty regular file");
+    }
+    let bytes = fs::read(path)?;
+    if bytes.len() as u64 != meta.len() {
+        return fail("Pair input changed while being read");
+    }
+    Ok(bytes)
+}
+
+fn receipt(dir: &Path) -> Result<Value> {
+    Ok(serde_json::from_slice(&regular(
+        &dir.join("receipt.json"),
+        2 * 1024 * 1024,
+    )?)?)
+}
+
+fn check_receipts(mcu: &Value, menu: &Value, head: &str) -> Result<()> {
+    if mcu["head"] != head || menu["head"] != head {
+        return fail("MCU and menu were not built from this public revision");
+    }
+    let guard_compiled = mcu["commands"].as_array().is_some_and(|commands| {
+        commands.iter().any(|command| {
+            command["arguments"].as_str().is_some_and(|arguments| {
+                arguments.contains("saturn_main.c")
+                    && arguments.contains("-DSAROO_REQUIRED_FPGA_REVISION=128")
+            }) && command["success"] == true
+        })
+    });
+    if mcu["success"] != true || menu["success"] != true
+        || mcu["required_fpga_revision"] != 128
+        || !guard_compiled
+        || mcu["resources"]["elf_flat_bytes_verified"] != true
+        || mcu["lto_partition"] != "one"
+        || !mcu["conditional_boot_object"].is_null()
+        || !menu["button_compile_companions_sha256"]
+            .as_object()
+            .is_some_and(|x| x.is_empty())
+    {
+        return fail("Pair requires successful ordinary menu and guarded MCU80 App builds");
+    }
+    Ok(())
+}
+
+fn tracked(repo: &Path, prefix: &str) -> Result<BTreeSet<String>> {
+    let result = Command::new("git")
+        .arg("-C")
+        .arg(repo)
+        .args(["ls-files", "-z", "--", prefix])
+        .output()?;
+    if !result.status.success() {
+        return fail("Cannot enumerate paired source revision");
+    }
+    result
+        .stdout
+        .split(|byte| *byte == 0)
+        .filter(|name| !name.is_empty())
+        .map(|name| Ok(std::str::from_utf8(name)?.to_owned()))
+        .collect()
+}
+
+fn check_sources(repo: &Path, build: &Path, value: &Value, selected: &str) -> Result<usize> {
+    let pins = value["source_sha256"].as_object().ok_or("Missing source pins")?;
+    if pins.is_empty() || pins.len() > 4096 {
+        return fail("Unexpected paired source-pin count");
+    }
+    let mut own = BTreeSet::new();
+    for (name, pin) in pins {
+        let path = Path::new(name);
+        if path.components().any(|part| !matches!(part, Component::Normal(_))) {
+            return fail("Unsafe paired source path");
+        }
+        let stage: PathBuf = if selected == "Firm_MCU"
+            && name.starts_with("Firm_MCU/")
+        {
+            let rest = name.strip_prefix("Firm_MCU/").unwrap();
+            own.insert(name.clone());
+            build.join("Firm_MCU").join(rest)
+        } else if selected == "Firm_Saturn"
+            && name.starts_with("Firm_Saturn/")
+        {
+            let rest = name.strip_prefix("Firm_Saturn/").unwrap();
+            own.insert(name.clone());
+            build.join("source").join(rest)
+        } else if selected == "Firm_MCU" {
+            if let Some(rest) = name.strip_prefix("CMSIS/Core/Include/") {
+                build.join("sdk/core").join(rest)
+            } else if let Some(rest) = name.strip_prefix("CMSIS/RTOS2/") {
+                build.join("sdk/rtos").join(rest)
+            } else if let Some(rest) = name.strip_prefix("STM32/Include/") {
+                build.join("sdk/stm32").join(rest)
+            } else {
+                return fail("Unknown MCU input namespace");
+            }
+        } else {
+            return fail("Unknown menu input namespace");
+        };
+        let expected = pin.as_str().ok_or("Invalid source hash pin")?;
+        if sha(&regular(&stage, 8 * 1024 * 1024)?) != expected {
+            return fail("Staged paired source differs from its receipt");
+        }
+        if name.starts_with(selected)
+            && sha(&regular(&repo.join(name), 8 * 1024 * 1024)?) != expected
+        {
+            return fail("Selected public source differs from paired build");
+        }
+    }
+    if own != tracked(repo, selected)? {
+        return fail("Selected public source file set differs from paired build");
+    }
+    Ok(pins.len())
+}
+
+fn overlay_version(header: &[u8]) -> Result<u32> {
+    let text = std::str::from_utf8(header)?;
+    let mut found = None;
+    for line in text.lines() {
+        let fields: Vec<_> = line.split_whitespace().collect();
+        if fields.get(..2) != Some(&["#define", "SD_OVERLAY_VERSION"][..]) {
+            continue;
+        }
+        if found.is_some() || fields.len() != 3 {
+            return fail("Ambiguous overlay protocol declaration");
+        }
+        found = Some(fields[2].trim_end_matches('u').parse::<u32>()?);
+    }
+    found.ok_or_else(|| "Missing overlay protocol declaration".into())
+}
+
+pub fn inspect(repo: &Path, mcu_dir: &Path, menu_dir: &Path) -> Result<()> {
+    let repo = repo.canonicalize()?;
+    if !repo.join("Firm_MCU/ssmaster.uvprojx").is_file()
+        || !repo.join("Firm_Saturn/Makefile").is_file() {
+        return fail("Expected the public SAROO source tree");
+    }
+    let dirty = capture(
+        Command::new("git")
+            .arg("-C")
+            .arg(&repo)
+            .args(["status", "--porcelain", "--", "Firm_MCU", "Firm_Saturn"]),
+    )?;
+    if !dirty.is_empty() {
+        return fail("Selected firmware source is dirty or untracked");
+    }
+    let head = capture(
+        Command::new("git")
+            .arg("-C")
+            .arg(&repo)
+            .args(["rev-parse", "HEAD"]),
+    )?;
+    let mcu = receipt(mcu_dir)?;
+    let menu = receipt(menu_dir)?;
+    check_receipts(&mcu, &menu, &head)?;
+    let mcu_sources = check_sources(&repo, mcu_dir, &mcu, "Firm_MCU")?;
+    let menu_sources = check_sources(&repo, menu_dir, &menu, "Firm_Saturn")?;
+    let mcu_protocol = overlay_version(&regular(
+        &mcu_dir.join("Firm_MCU/Saturn/cdc.h"),
+        8 * 1024 * 1024,
+    )?)?;
+    let menu_protocol = overlay_version(&regular(
+        &menu_dir.join("source/main.h"),
+        8 * 1024 * 1024,
+    )?)?;
+    if mcu_protocol != 4 || menu_protocol != mcu_protocol {
+        return fail("MCU and menu overlay protocol versions do not match the reviewed release");
+    }
+
+    let mcu_elf = regular(&mcu_dir.join("qualification.elf"), 8 * 1024 * 1024)?;
+    let mcu_image = regular(&mcu_dir.join("qualification.bin"), 65536)?;
+    let loads = mcu::verify_flat_load_image(&mcu_elf, &mcu_image)?;
+    if mcu["resources"]["elf_sha256"] != sha(&mcu_elf)
+        || mcu["resources"]["flat_image_sha256"] != sha(&mcu_image)
+        || mcu["resources"]["image_load_bytes"] != mcu_image.len()
+        || mcu["resources"]["elf_load_segments"] != loads {
+        return fail("MCU artifact or ELF load proof differs from its receipt");
+    }
+
+    let menu_elf = regular(&menu_dir.join("source/ssfirm.elf"), 8 * 1024 * 1024)?;
+    let menu_image = regular(&menu_dir.join("source/ssfirm.bin"), 524288)?;
+    let font = regular(&menu_dir.join("source/font_cjk.bin"), 524288)?;
+    if menu["resources"] != resources(&menu_elf, &menu_image, &font)? {
+        return fail("Menu artifact or resource proof differs from its receipt");
+    }
+
+    println!("{}", serde_json::to_string_pretty(&json!({
+        "status":"host_mcu_menu_pair_checked", "head":head,
+        "required_fpga_revision":128, "mcu_source_pins":mcu_sources,
+        "menu_source_pins":menu_sources, "overlay_protocol_version":mcu_protocol,
+        "mcu_image_bytes":mcu_image.len(),
+        "menu_image_bytes":menu_image.len(),
+        "mcu_image_sha256":sha(&mcu_image), "menu_image_sha256":sha(&menu_image),
+        "installable":false, "fpga_image_included":false,
+        "limits":"GNU MCU and SH-2 menu host consistency only; FPGA80 image, flash admission and Saturn qualification remain separate"
+    }))?);
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pairing_requires_one_revision_and_the_guarded_ordinary_profiles() {
+        let head = "0123456789012345678901234567890123456789";
+        let mcu = json!({"head":head,"success":true,"required_fpga_revision":128,
+            "commands":[{"arguments":"saturn_main.c -DSAROO_REQUIRED_FPGA_REVISION=128","success":true}],
+            "lto_partition":"one","resources":{"elf_flat_bytes_verified":true}});
+        let menu = json!({"head":head,"success":true,"button_compile_companions_sha256":{}});
+        assert!(check_receipts(&mcu, &menu, head).is_ok());
+        for field in ["head", "success", "required_fpga_revision", "lto_partition"] {
+            let mut bad = mcu.clone();
+            bad[field] = Value::Null;
+            assert!(check_receipts(&bad, &menu, head).is_err(), "{field}");
+        }
+        let mut bad = mcu.clone();
+        bad["commands"][0]["arguments"] = json!("saturn_main.c");
+        assert!(check_receipts(&bad, &menu, head).is_err());
+        let mut bad = menu.clone();
+        bad["button_compile_companions_sha256"] = json!({"test":"present"});
+        assert!(check_receipts(&mcu, &bad, head).is_err());
+        bad = menu.clone();
+        bad["head"] = json!("stale");
+        assert!(check_receipts(&mcu, &bad, head).is_err());
+    }
+
+    #[test]
+    fn overlay_protocol_declarations_are_single_and_typed() {
+        assert_eq!(overlay_version(b"#define SD_OVERLAY_VERSION 4u\n").unwrap(), 4);
+        assert!(overlay_version(b"#define SD_OVERLAY_VERSION 4u\n#define SD_OVERLAY_VERSION 4u\n")
+            .is_err());
+        assert!(overlay_version(b"#define SD_OVERLAY_VERSION invalid\n").is_err());
+        assert!(overlay_version(b"#define OTHER 4u\n").is_err());
+    }
+}
