@@ -171,3 +171,33 @@ original pinned Arm provider. Reproduce with the explicit pinned arguments in
 using a new output directory for each parent/candidate mode. IRQs are masked
 for the callback matrix; QEMU and GNU linking do not establish concurrent
 hardware timing, MDK output, installed firmware behavior, or Saturn games.
+
+## Native allocation coverage follow-up
+
+Ported and adapted from **paps-g**, private `b483124c` (audit lead 47).
+The earlier allocation-policy section above records the tests available at
+that checkpoint. The new
+[`test_rtx_allocation.py`](../tests/test_rtx_allocation.py) compiles current
+public RTX thread, mutex, semaphore, common-memory and memory-pool providers
+into a Cortex-M7 QEMU fixture. The selected kernel initializer is extracted
+from current public source. Arm's
+[RTX fixed-block configuration reference](https://arm-software.github.io/CMSIS_5/RTOS2/html/config_rtx5.html)
+defines the optional object pools. Standard SAROO keeps their switches at
+zero; the fixture enables the relevant switches only in temporary test builds
+to exercise their allocation and return paths.
+
+Across common/fixed configurations and both atomic settings, 286 lifetime
+cases pass. Another 818 allocator-range and failed-thread-cleanup cases pass
+with both pool configurations, for 1,104 valid QEMU cases total. The two
+atomic variants produce identical complete output for each pool configuration;
+the two range variants also match. Three deliberate source changes that ignore
+the thread pool, leak a failed thread control block or free a fixed stack to
+the common allocator fail the fixture while the selected source passes.
+The existing common-pool QEMU test and four RTX profile tests also pass.
+
+This adds only test and reproduction files. Service calls enter directly and
+the fixture models exception return and deferred processing explicitly. It
+does not qualify asynchronous interrupts, STM32/Saturn timing, installed
+firmware, or the optional fixed-pool configuration on hardware. Reproduce it
+with the environment and command in the
+[offline build instructions](../tools/README.md#original-mcu-app-compilelink-check).

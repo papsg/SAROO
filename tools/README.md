@@ -321,6 +321,15 @@ To check RTX common pool admission in QEMU with either profile, set
 `python3 -B -m unittest discover -s tests -p test_rtx_pool.py`. This runs
 the compiled RTX allocation provider in a Cortex-M7 model.
 
+With the same variables, run
+`python3 -B -m unittest discover -s tests -p test_rtx_allocation.py` to check
+current selected RTX thread, stack, mutex, semaphore and memory-pool lifetimes.
+The fixture runs standard common-pool and optional fixed-pool configurations,
+both atomic settings, allocator range checks and three negative controls.
+It compiles temporary copies with fixed-pool switches enabled only for the
+optional QEMU cases; no firmware configuration is changed. Commands, copies
+and results are retained under `tests/build/rtx-allocation/`.
+
 ### Original FPGA project comparison
 
 The `fpga` command builds a new copy of the original [Quartus project](../FPGA/SSMaster.qsf)
