@@ -77,3 +77,30 @@ pair and refuses a separate same-size image with one changed load byte.
 Its JSON output binds both artifact hashes. It does not independently
 establish which source revision or compiler produced those artifacts;
 the paired release inspector remains a separate gate.
+
+## Conditional MCU80 startup guard (audit lead 39)
+
+The public MCU now has an explicit `SAROO_REQUIRED_FPGA_REVISION=128` build
+profile. It reads the FPGA ID and version registers before menu loading,
+automatic updates or Saturn task startup. It refuses that path unless they
+report `5253/1280`. The ordinary source build has no new startup check; the
+`firmware-build mcu --required-fpga80` option records the requirement in its
+receipt. This adapts the identity check from paps-g's private
+`patches/saroo-gnu-usb.patch` without importing its USB or diagnostic code.
+
+The guard prevents an MCU80 candidate from starting against FPGA05/06. It
+does not prevent an older MCU from flashing an FPGA image and does not itself
+make an FPGA80 bitstream safe to distribute. The complete later private FPGA80
+source has a documented failed cold boot and rollback; its HDL and release
+qualification remain separate work.
+
+Validation on 3 December 2026: all 25 `firmware-build` binary tests pass.
+The current GNU App links both with and without `--required-fpga80`. The
+ordinary 60,060-byte image is byte-identical to the pre-guard control
+(SHA-256 `4b5e04e4f924cc8ccdb0e343a482f637a46f24ac53a9b01ec9e361cf0ae0e8af`).
+The guarded 60,136-byte image has a different SHA-256
+(`f511befe745a01debb44179dd00c7608f344906cdfa92a83fb17ab0222316175`)
+and records revision 128. Its linked ARM disassembly loads both FPGA register
+halfwords, compares them to `5253` and `1280`, and branches to the error LED
+before the menu path when either differs. These are host build checks, not
+hardware qualification.

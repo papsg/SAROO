@@ -412,16 +412,17 @@ pub(super) fn execute(
     Ok(())
 }
 
-fn profile(options: &[String]) -> Result<(bool, bool)> {
-    let (mut lto, mut boot_object) = (true, false);
+fn profile(options: &[String]) -> Result<(bool, bool, bool)> {
+    let (mut lto, mut boot_object, mut required_fpga80) = (true, false, false);
     for option in options {
         match option.as_str() {
             "--no-lto" if lto => lto = false,
             "--boot-object" if !boot_object => boot_object = true,
+            "--required-fpga80" if !required_fpga80 => required_fpga80 = true,
             _ => return fail("Unknown or repeated MCU build option"),
         }
     }
-    Ok((lto, boot_object))
+    Ok((lto, boot_object, required_fpga80))
 }
 
 pub fn build(
@@ -433,7 +434,7 @@ pub fn build(
     rtx: &Path,
     options: &[String],
 ) -> Result<()> {
-    let (lto, boot_object) = profile(options)?;
+    let (lto, boot_object, required_fpga80) = profile(options)?;
     let repo = repo.canonicalize()?;
     let out = new_build_output(&repo, output)?;
     let app = out.join("Firm_MCU");
@@ -649,6 +650,9 @@ pub fn build(
         "-DHSE_VALUE=16000000",
     ];
     flags.extend(RTX_TIMEOUT_GATES);
+    if required_fpga80 {
+        flags.push("-DSAROO_REQUIRED_FPGA_REVISION=128");
+    }
     let includes = [
         app.join("inc"),
         app.join("FatFS"),
@@ -900,7 +904,8 @@ pub fn build(
             .args(["rev-parse", "HEAD"]),
     )?;
     let builder_sha = sha(&fs::read(std::env::current_exe()?)?);
-    let mut receipt = json!({"qualification":"GNU App compile/link accounting; not installed or MDK/hardware qualification","head":head.trim(),"success":false,"builder_sha256":builder_sha,"compiler_version":version,"compiler_sha256":compiler_sha,"verification_glue_sha256":glue,"source_sha256":hashes.hashes,"source_total_bytes":hashes.bytes,"commands":rows,"c_units_from_original_project":app_sources(&project)?.len(),"configured_rte_units":1});
+    let mut receipt = json!({"qualification":"GNU App compile/link accounting; not installed or MDK/hardware qualification","head":head.trim(),"success":false,"builder_sha256":builder_sha,"compiler_version":version,"compiler_sha256":compiler_sha,"verification_glue_sha256":glue,"source_sha256":hashes.hashes,"source_total_bytes":hashes.bytes,"commands":rows,"c_units_from_original_project":app_sources(&project)?.len(),"configured_rte_units":1,
+        "required_fpga_revision":if required_fpga80 { json!(128) } else { Value::Null }});
     receipt["lto_partition"] = json!(lto.then_some("one"));
     if boot_object {
         receipt["conditional_boot_object"] = boot_record;
@@ -996,16 +1001,18 @@ mod tests {
     fn optional_boot_object_is_explicit_and_repeated_options_refuse() {
         let parse =
             |values: &[&str]| profile(&values.iter().map(|v| v.to_string()).collect::<Vec<_>>());
-        assert_eq!(parse(&[]).unwrap(), (true, false));
-        assert_eq!(parse(&["--no-lto"]).unwrap(), (false, false));
-        assert_eq!(parse(&["--boot-object"]).unwrap(), (true, true));
+        assert_eq!(parse(&[]).unwrap(), (true, false, false));
+        assert_eq!(parse(&["--no-lto"]).unwrap(), (false, false, false));
+        assert_eq!(parse(&["--boot-object"]).unwrap(), (true, true, false));
+        assert_eq!(parse(&["--required-fpga80"]).unwrap(), (true, false, true));
         assert_eq!(
             parse(&["--boot-object", "--no-lto"]).unwrap(),
-            (false, true)
+            (false, true, false)
         );
         for values in [
             vec!["--boot-object", "--boot-object"],
             vec!["--no-lto", "--no-lto"],
+            vec!["--required-fpga80", "--required-fpga80"],
             vec!["--install"],
         ] {
             assert!(parse(&values).is_err());

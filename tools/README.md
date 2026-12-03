@@ -742,6 +742,13 @@ Each run needs a fresh ignored output directory; receipts and compiler errors
 stay there. This tests header expressions, not executed firmware or hardware.
 See [STM32 header corrections](../doc/STM32-DEVICE-HEADERS.md).
 
+### MCU80 pairing guard
+
+`--required-fpga80` compiles the separate MCU80 startup identity guard and
+records revision 128 in the receipt. The ordinary build keeps its original
+startup behavior. The [release preparation record](../doc/FPGA80-RELEASE-PORT.md)
+tracks this host-only pairing step.
+
 ### Compile the existing conditional BOOT body
 
 `firmware-build mcu` accepts `--boot-object` alongside optional `--no-lto`.

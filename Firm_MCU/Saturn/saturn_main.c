@@ -1284,6 +1284,21 @@ void saturn_config(void)
 	int retv;
 	u32 rv;
 
+#ifdef SAROO_REQUIRED_FPGA_REVISION
+#if SAROO_REQUIRED_FPGA_REVISION != 128
+#error Only the reviewed FPGA80 pairing is supported by this build guard
+#endif
+	/* Check the MCU-visible identity before loading the menu, accepting an
+	 * automatic update or starting Saturn tasks. */
+	u16 fpga_id = REG16(FPGA_BASE);
+	u16 fpga_version = REG16(FPGA_BASE + 2);
+	if (fpga_id != 0x5253 || fpga_version != 0x1280) {
+		printk("FPGA80 required; found %04x/%04x\n", fpga_id, fpga_version);
+		led_event(LEDEV_FPGA_ERROR);
+		return;
+	}
+#endif
+
 	memset((u8*)SYSINFO_ADDR, 0, 0x1000);
 	if (parse_config("/SAROO/saroocfg.txt", NULL)) return;
 
