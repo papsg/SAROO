@@ -344,6 +344,7 @@ static void directory_case(int dev)
     }
 }
 
+#ifndef SAROO_SELECTED_LAUNCH_TEST
 int main(int argc, char **argv)
 {
     assert(argc == 4 || argc == 5 || argc == 8);
@@ -375,3 +376,4 @@ int main(int argc, char **argv)
     printf("PASS selected real-FatFs session %s %s\n", argv[2], argv[3]);
     return 0;
 }
+#endif

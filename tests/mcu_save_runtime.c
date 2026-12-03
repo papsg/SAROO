@@ -5,10 +5,20 @@
 
 typedef uint16_t u16;
 #include "track-layout.h"
-static struct { TRACK_INFO tracks[1]; } cdb;
+static struct {
+    TRACK_INFO tracks[1];
+#ifdef SAROO_SELECTED_LAUNCH_TEST
+    FIL subcode_fp;
+    int has_subrw, status;
+#endif
+} cdb;
+#ifndef SAROO_SELECTED_LAUNCH_TEST
 #define f_read checked_read
+#endif
 #include "game-id.inc"
+#ifndef SAROO_SELECTED_LAUNCH_TEST
 #undef f_read
+#endif
 
 /* Actual tail of load_disc, including its save call, cleanup and return. */
 static int disc_finish(char *gameid)

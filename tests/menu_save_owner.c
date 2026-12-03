@@ -4,6 +4,11 @@
 #include <stdint.h>
 static uint16_t ram_control = 0xb000u;
 #define SS_CTRL ram_control
+#ifdef SAROO_SELECTED_LAUNCH_TEST
+#define SAROO_MENU_SAVE_LAUNCH 1
+static uint16_t save_ack;
+static void dispatch_media(void);
+#endif
 static void *owner_file_pointer(uintptr_t address);
 #define FILE_TEST_POINTER(address) owner_file_pointer(address)
 #define SAVE_OWNER_TEST_ENTRY existing_owner_main
@@ -58,6 +63,11 @@ static volatile u16 *command_register(void)
             unsigned op = mcu_command & ~SSCMD_SAVE_ACK;
             if (op == SSCMD_SSAVE || op == SSCMD_SMEMS || op == SSCMD_LMEMS ||
                 op == SSCMD_LSAVE) dispatch_save();
+#ifdef SAROO_SELECTED_LAUNCH_TEST
+            else if (op == SSCMD_STARTUP || op == SSCMD_LOADDISC ||
+                     op == SSCMD_FIRSTDISC || op == SSCMD_ROMDISC)
+                dispatch_media();
+#endif
             else {
                 int lose_reply = selected_journal_reply_loss && op == SSCMD_FILEWR &&
                     *(u32 *)(TMPBUFF_ADDR + 0x00) == 0 &&
