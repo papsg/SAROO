@@ -1,6 +1,6 @@
 # Private-to-public port completeness follow-ups
 
-These entries close twenty-four selected gaps, add one partial test expansion,
+These entries close twenty-five selected gaps, add one partial test expansion,
 and identify one duplicate from the private development history.
 The purpose of this ledger is to show what was ported into public `main`,
 including test-only changes. It does not rank findings by whether a current
@@ -20,6 +20,7 @@ commits.
 | 27 | `afb17879` | [`b64aa34`](https://github.com/papsg/SAROO/commit/b64aa34) | Exercise the bounded menu preview drain with two previews, partial progress, timer wrap, completion priority and idle/foreign ownership. |
 | 30 | `6b728c6d` | [`0978859`](https://github.com/papsg/SAROO/commit/0978859) | Sweep resolved archive identity through every first-sector directory position and later cluster positions. |
 | 34 (partial) | `d9ac2b5d` | [`1baf73a`](https://github.com/papsg/SAROO/commit/1baf73a) | Check cached/uncached save-input addresses and initializer extents against independent numeric oracles; the coupled write matrix remains. |
+| 36 | `bc592d82` | [`0bbf76b`](https://github.com/papsg/SAROO/commit/0bbf76b) | Sweep actual console/save request bodies through every reply word and check nested diagnostic-fault quarantine. |
 | 48 | `b483124c` / AUD-RES-019 | [`2300cde`](https://github.com/papsg/SAROO/commit/2300cded240641a4239959998865be9a88068072) | Register deferred thread-flag processing at its existing ISR producer, not at every thread creation. |
 | 49 | `b483124c` / AUD-RES-023 | [`4af6042`](https://github.com/papsg/SAROO/commit/4af6042958366713f03ca46b97e3c5651f6f921e) | Gate six empty RTX timeout events in the GNU App, with recorder and custom-hook refusal. |
 | 50 | `8da2769d` / AUD-MCU-029 | [`a5b3324`](https://github.com/papsg/SAROO/commit/a5b3324c2792ab77d27d059d74f6964c9417311f) | Preserve the exFAT short-FAT cross-owner write witness and its valid and guard-disabled controls. |
@@ -560,6 +561,29 @@ and repeat with `SAROO_SAVE_INPUT_PROFILE=release`. This covers the numeric
 predicate, not a physical cache or a target linker map. The private six-location
 ready/recover/pending write matrix is still to be adapted to the public
 source-connected backup fixture; lead 34 remains partial until then.
+
+## Lead 36: selected command reply and diagnostic-fault cases
+
+Adapted from paps-g's private `bc592d82c926e3eef34a72200dff59c4995b1c0d`.
+The public gate, console and save command handlers already contain the
+correction. This checked-in fixture compiles the selected `command_gate.c` and
+extracts the actual `stm32_puts` and `save_command` request bodies. It supplies
+every 16-bit reply for three console capability arrangements and both save
+tags: 327,680 cases. It checks the sent command and argument, successful
+legacy and tagged replies, and sticky refusal after an uncertain response.
+The 32-bit console-buffer local is widened only in the host copy; the test
+models the FPGA reply and SH-2 TAS/MMIO. A separate direct-source backup
+binding case raises a fault from an owned read diagnostic and requires later
+backup commands to remain quarantined. The [Sega Backup Library §§2.1–2.3](https://antime.kapsi.fi/sega/files/ST-162-R1-092994.pdf)
+defines the game-facing calls; the command lease and reply tags are SAROO
+protocol, not Sega requirements.
+
+Run `python3 -B -m unittest discover -s tests -p test_command_reply_io.py -v`
+and `python3 -B -m unittest discover -s tests -p test_save_journal_binding.py -v`.
+Repeat with `SAROO_COMMAND_REPLY_PROFILE=release` and
+`SAROO_SAVE_JOURNAL_PROFILE=release`. The reply matrix passes both profiles;
+all four binding methods pass both profiles. These host checks do not qualify
+physical reset timing, cache coherency or a Saturn game.
 
 ## Lead 10: nested backup admission and owned menu formatting
 
