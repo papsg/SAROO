@@ -1,7 +1,7 @@
 # Private-to-public port completeness follow-ups
 
-These entries close twenty-seven selected gaps, add one partial test expansion,
-and identify one duplicate from the private development history.
+These entries close twenty-eight selected gaps and identify one duplicate from
+the private development history.
 The purpose of this ledger is to show what was ported into public `main`,
 including test-only changes. It does not rank findings by whether a current
 hardware failure has been observed. Original SAROO work remains credited to
@@ -20,7 +20,7 @@ commits.
 | 20 | `b4ba2dbf3` | [`9391405`](https://github.com/papsg/SAROO/commit/9391405fe161f2e50a9f96e99c09f13f66a3fc5a) | The CD file-end test accepts EFLS without requiring PEND. |
 | 27 | `afb17879` | [`b64aa34`](https://github.com/papsg/SAROO/commit/b64aa34) | Exercise the bounded menu preview drain with two previews, partial progress, timer wrap, completion priority and idle/foreign ownership. |
 | 30 | `6b728c6d` | [`0978859`](https://github.com/papsg/SAROO/commit/0978859) | Sweep resolved archive identity through every first-sector directory position and later cluster positions. |
-| 34 (partial) | `d9ac2b5d` | [`1baf73a`](https://github.com/papsg/SAROO/commit/1baf73a) | Check cached/uncached save-input addresses and initializer extents against independent numeric oracles; the coupled write matrix remains. |
+| 34 | `d9ac2b5d` | [`1baf73a`](https://github.com/papsg/SAROO/commit/1baf73a), [`7244869`](https://github.com/papsg/SAROO/commit/7244869) | Check numeric address aliases and protected metadata/payload input refusal across ready, recovery and pending journal states. |
 | 36 | `bc592d82` | [`0bbf76b`](https://github.com/papsg/SAROO/commit/0bbf76b) | Sweep actual console/save request bodies through every reply word and check nested diagnostic-fault quarantine. |
 | 38 | `dfa2f1d1` | [`cd67b05`](https://github.com/papsg/SAROO/commit/cd67b05) | Combine the selected MCU handler and Saturn command gate across reset cut points and inherited requests. |
 | 48 | `b483124c` / AUD-RES-019 | [`2300cde`](https://github.com/papsg/SAROO/commit/2300cded240641a4239959998865be9a88068072) | Register deferred thread-flag processing at its existing ISR producer, not at every thread creation. |
@@ -569,7 +569,7 @@ methods pass under ASan/UBSan; the new position method passes at O2. The
 resolved-file owner rule is SAROO-specific. These synthetic host volumes do
 not qualify physical SD durability, concurrency or game behavior.
 
-## Lead 34: save-input numeric address cases (partial)
+## Lead 34: save-input address and protected-write matrix
 
 Adapted from paps-g's private `d9ac2b5de2245ea7bd85b284586d4041c5a89653`.
 The selected public predicate already guards save workspaces and backup state.
@@ -582,11 +582,18 @@ shows the cache-through aliases; SAROO's protected ranges are project-specific.
 
 Both test methods pass under ASan/UBSan and O2. Disabling address-alias
 normalization in a test-only compile causes 229 numeric cases to fail.
-Run `python3 -B -m unittest discover -s tests -p test_save_input_bounds.py -v`
-and repeat with `SAROO_SAVE_INPUT_PROFILE=release`. This covers the numeric
-predicate, not a physical cache or a target linker map. The private six-location
-ready/recover/pending write matrix is still to be adapted to the public
-source-connected backup fixture; lead 34 remains partial until then.
+The direct-source backup binding additionally tries both metadata and payload
+inputs at seven protected locations on both devices in ready, recovery and
+pending states: 84 cases. It checks the result, complete in-memory state,
+journal and primary write counts, and both persistent archive snapshots.
+Two private-control payload cases and the existing ordinary write/recovery
+controls also pass. Run
+`python3 -B -m unittest discover -s tests -p test_save_input_bounds.py -v`
+and `python3 -B -m unittest discover -s tests -p test_save_journal_binding.py -v`;
+repeat with `SAROO_SAVE_INPUT_PROFILE=release` and
+`SAROO_SAVE_JOURNAL_PROFILE=release`. The two numeric methods and six binding
+methods pass ASan/UBSan and O2. These are host address and storage models,
+not physical cache, target linker, SD or Saturn qualification.
 
 ## Lead 36: selected command reply and diagnostic-fault cases
 
