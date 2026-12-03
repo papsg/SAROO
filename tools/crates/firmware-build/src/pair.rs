@@ -1,5 +1,5 @@
-//! Read-only consistency check for independently built public MCU80 and menu artifacts.
-//! It does not inspect, package, flash, or qualify an FPGA image.
+//! Read-only consistency check for independently built public MCU80, menu and
+//! optionally FPGA80 artifacts. It never packages, flashes or qualifies hardware.
 use super::{capture, fail, mcu, resources, sha, Result};
 use serde_json::{json, Value};
 use std::{
@@ -140,7 +140,124 @@ fn overlay_version(header: &[u8]) -> Result<u32> {
     found.ok_or_else(|| "Missing overlay protocol declaration".into())
 }
 
-pub fn inspect(repo: &Path, mcu_dir: &Path, menu_dir: &Path) -> Result<()> {
+fn check_fpga(repo: &Path, build: &Path) -> Result<(usize, usize, String)> {
+    const RUNTIME: &str =
+        "sha256:d60907a0e1139b4c866760fbc76007971f7330ba1f5d47e99494acf1f8119c29";
+    const QSF_ADDITIONS: &str = "\nset_global_assignment -name NUM_PARALLEL_PROCESSORS 2\nset_global_assignment -name SDC_FILE qualification-clock.sdc\nset_global_assignment -name FITTER_EFFORT \"STANDARD FIT\"\n";
+    const EXTRA_SDC: &str = "derive_clock_uncertainty\n";
+    const PHASES: &[&str] = &[
+        "quartus_map", "quartus_fit", "quartus_asm", "quartus_sta", "quartus_cpf",
+    ];
+    const ARTIFACTS: &[&str] = &[
+        "SSMaster.sof", "SSMaster.rbf", "ssmaster.jic", "SSMaster.fit.rpt",
+        "SSMaster.sta.rpt", "SSMaster.sta.summary",
+    ];
+    let receipt = receipt(build)?;
+    if receipt["build_complete"] != true
+        || receipt["constrained_timing_met"] != true
+        || receipt["compiler_inputs_unchanged"] != true
+        || receipt["hardware_tested"] != false
+        || receipt["external_timing_qualified"] != false
+        || receipt["runtime"] != RUNTIME
+        || receipt["builder_sha256"]
+            != sha(&regular(&repo.join("tools/crates/firmware-build/src/fpga.rs"), 1024 * 1024)?)
+        || receipt["java_wrapper_sha256"]
+            != sha(&regular(
+                &repo.join("tools/crates/firmware-build/fpga/java-wrapper.sh"),
+                1024 * 1024,
+            )?)
+    {
+        return fail("FPGA receipt is not the accepted host build profile");
+    }
+    let phases = receipt["phases"].as_array().ok_or("Missing FPGA build phases")?;
+    if phases.len() != PHASES.len()
+        || phases.iter().zip(PHASES).any(|(phase, name)| {
+            phase["tool"] != *name || phase["complete"] != true
+        })
+    {
+        return fail("FPGA fit did not complete every pinned phase");
+    }
+    let timing = receipt["timing_slacks"]
+        .as_array()
+        .ok_or("Missing FPGA timing results")?;
+    if timing.is_empty()
+        || timing.iter().any(|row| {
+            row["type"].as_str().is_none()
+                || !row["slack_ns"].as_f64().is_some_and(|slack| {
+                    slack.is_finite() && slack >= 0.0 && !slack.is_sign_negative()
+                })
+        })
+    {
+        return fail("FPGA constrained-path timing is missing or negative");
+    }
+    if receipt["compiler_input_manifest_sha256"]
+        != sha(&regular(&build.join("compiler-inputs.json"), 16 * 1024 * 1024)?)
+    {
+        return fail("FPGA compiler-input manifest differs from its receipt");
+    }
+    let pins = receipt["source_sha256"]
+        .as_object()
+        .ok_or("Missing FPGA source pins")?;
+    if pins.is_empty() || pins.len() > 64 {
+        return fail("Unexpected FPGA source-pin count");
+    }
+    let mut names = BTreeSet::new();
+    for (name, pin) in pins {
+        let path = Path::new(name);
+        if path.components().count() != 2 || !path.starts_with("FPGA") {
+            return fail("Unsafe FPGA source path");
+        }
+        let file = path.file_name().ok_or("Missing FPGA input name")?;
+        let expected = pin.as_str().ok_or("Invalid FPGA source pin")?;
+        if sha(&regular(&repo.join(path), 2 * 1024 * 1024)?) != expected
+            || (name != "FPGA/SSMaster.qsf"
+                && sha(&regular(&build.join("source").join(file), 2 * 1024 * 1024)?) != expected)
+        {
+            return fail("FPGA source differs from the public tree or staged fit");
+        }
+        names.insert(name.clone());
+    }
+    if names != tracked(repo, "FPGA")? {
+        return fail("FPGA source file set differs from the current public tree");
+    }
+    let rtl = String::from_utf8(regular(&repo.join("FPGA/SSMaster.v"), 2 * 1024 * 1024)?)?;
+    if !rtl.contains("(fsmc_addr[7:0]==8'h02)? 16'h1280")
+        || !rtl.contains("(SS_ADDR[5:1]==5'b00_001)? 16'h1280")
+    {
+        return fail("FPGA source does not expose the matched 1280 revision on both buses");
+    }
+    if receipt["qsf_additions"] != QSF_ADDITIONS || receipt["extra_sdc"] != EXTRA_SDC {
+        return fail("FPGA fit constraints differ from the reviewed builder profile");
+    }
+    let mut expected_qsf = regular(&repo.join("FPGA/SSMaster.qsf"), 2 * 1024 * 1024)?;
+    expected_qsf.extend_from_slice(QSF_ADDITIONS.as_bytes());
+    if regular(&build.join("source/SSMaster.qsf"), 2 * 1024 * 1024)? != expected_qsf
+        || regular(&build.join("source/qualification-clock.sdc"), 1024 * 1024)?
+            != EXTRA_SDC.as_bytes()
+    {
+        return fail("FPGA fit settings differ from their recorded source");
+    }
+    let artifacts = receipt["artifacts"]
+        .as_object()
+        .ok_or("Missing FPGA artifact pins")?;
+    if artifacts.len() != ARTIFACTS.len() {
+        return fail("Unexpected FPGA artifact set");
+    }
+    let mut rbf = None;
+    for name in ARTIFACTS {
+        let bytes = regular(&build.join("source/output_files").join(name), 64 * 1024 * 1024)?;
+        if artifacts[*name]["bytes"] != bytes.len() || artifacts[*name]["sha256"] != sha(&bytes) {
+            return fail("FPGA artifact differs from its fit receipt");
+        }
+        if *name == "SSMaster.rbf" {
+            rbf = Some((bytes.len(), sha(&bytes)));
+        }
+    }
+    let (bytes, hash) = rbf.ok_or("Missing FPGA configuration image")?;
+    Ok((pins.len(), bytes, hash))
+}
+
+pub fn inspect(repo: &Path, mcu_dir: &Path, menu_dir: &Path, fpga_dir: Option<&Path>) -> Result<()> {
     let repo = repo.canonicalize()?;
     if !repo.join("Firm_MCU/ssmaster.uvprojx").is_file()
         || !repo.join("Firm_Saturn/Makefile").is_file() {
@@ -150,7 +267,7 @@ pub fn inspect(repo: &Path, mcu_dir: &Path, menu_dir: &Path) -> Result<()> {
         Command::new("git")
             .arg("-C")
             .arg(&repo)
-            .args(["status", "--porcelain", "--", "Firm_MCU", "Firm_Saturn"]),
+            .args(["status", "--porcelain", "--", "Firm_MCU", "Firm_Saturn", "FPGA"]),
     )?;
     if !dirty.is_empty() {
         return fail("Selected firmware source is dirty or untracked");
@@ -195,15 +312,20 @@ pub fn inspect(repo: &Path, mcu_dir: &Path, menu_dir: &Path) -> Result<()> {
         return fail("Menu artifact or resource proof differs from its receipt");
     }
 
+    let fpga = fpga_dir.map(|dir| check_fpga(&repo, dir)).transpose()?;
+
     println!("{}", serde_json::to_string_pretty(&json!({
-        "status":"host_mcu_menu_pair_checked", "head":head,
+        "status":if fpga.is_some() {"host_mcu_menu_fpga_build_checked"} else {"host_mcu_menu_pair_checked"}, "head":head,
         "required_fpga_revision":128, "mcu_source_pins":mcu_sources,
         "menu_source_pins":menu_sources, "overlay_protocol_version":mcu_protocol,
         "mcu_image_bytes":mcu_image.len(),
         "menu_image_bytes":menu_image.len(),
         "mcu_image_sha256":sha(&mcu_image), "menu_image_sha256":sha(&menu_image),
-        "installable":false, "fpga_image_included":false,
-        "limits":"GNU MCU and SH-2 menu host consistency only; FPGA80 image, flash admission and Saturn qualification remain separate"
+        "fpga_source_pins":fpga.as_ref().map(|value| value.0),
+        "fpga_image_bytes":fpga.as_ref().map(|value| value.1),
+        "fpga_image_sha256":fpga.as_ref().map(|value| &value.2),
+        "installable":false, "fpga_image_included":fpga.is_some(),
+        "limits":"Host source/artifact consistency only; FPGA80 flash admission, external timing and Saturn qualification remain separate"
     }))?);
     Ok(())
 }

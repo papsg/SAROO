@@ -826,7 +826,11 @@ tools/target/debug/firmware-build inspect-pair --repo "$PWD" \
   --mcu tests/build/MCU80-CANDIDATE --menu tests/build/MENU-CANDIDATE
 ```
 
-The command rechecks staged source pins and both output images. Its output
-always reports `installable: false`: an FPGA80 image, safe flash admission and
-hardware checks are separate. See the
+The command rechecks staged source pins and both output images. Add a completed
+FPGA fit with `--fpga tests/build/FPGA80-CANDIDATE` to bind its current public
+source, exact RBF and other artifacts, pinned compiler manifest, phase record
+and reported constrained timing to the same candidate. The FPGA fit may come
+from an earlier commit if every tracked FPGA input still matches. Its output
+always reports `installable: false`: safe flash admission, external bus timing
+and hardware checks are separate. See the
 [pairing record](../doc/FPGA80-RELEASE-PORT.md#read-only-mcu80menu-pairing-audit-lead-71).

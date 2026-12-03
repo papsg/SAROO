@@ -199,3 +199,50 @@ The output's artifact hashes bind that **host pair** only. The separate
 FPGA80 source candidate above is not included in this inspector. Its new
 image, guarded flash method, external timing and Saturn behavior remain
 unqualified; this is not a downloadable firmware release.
+
+## Read-only FPGA80 fit binding
+
+`firmware-build inspect-pair` now accepts `--fpga FPGA_BUILD_DIR`. It rechecks
+the completed five-stage fit against all 21 current public FPGA inputs and
+their staged copies, the exact pinned build runtime and compiler-input
+manifest, the generated QSF/SDC settings, six complete artifacts and every
+reported constrained timing row. The RBF is hashed from the build directory;
+both MCU and Saturn revision decode locations in the matched HDL must report
+`1280`. The optional argument only adds a read-only consistency check. The
+command always reports `installable: false` and creates no flash package.
+
+Build a guarded MCU80 App and ordinary menu from the same clean public HEAD,
+then pass those two build directories and a completed FPGA80 fit:
+
+```sh
+tools/target/release/firmware-build inspect-pair --repo "$PWD" \
+  --mcu tests/build/MCU80-CANDIDATE --menu tests/build/MENU-CANDIDATE \
+  --fpga tests/build/FPGA80-CANDIDATE
+```
+
+On 3 December 2026, a clean public `0870dbe` MCU/menu pair and the earlier
+FPGA80 fit pass with 169/52/21 source pins. The guarded MCU image is 60,136
+bytes with SHA-256
+`f511befe745a01debb44179dd00c7608f344906cdfa92a83fb17ab0222316175`;
+the menu is 488,770 bytes with SHA-256
+`ad013b61287f1a21536657f6f214225972fc9714b8d606775ac31c7762b3f311`;
+the RBF is 124,910 bytes with SHA-256
+`4f15561b843ed7c25745d798f983f20dc076c08ce093906e5658d86de58981bc`.
+The original two-artifact invocation still passes with no FPGA input.
+
+Eight controls against a copy of that FPGA build each refuse: a same-size RBF
+byte change, changed staged HDL, changed compiler manifest, missing fit phase,
+false timing success, negative-zero timing slack, changed runtime identity and
+changed QSF additions. The unmodified copy passes again. The controls are
+reproducible by copying the fit directory, changing only the named input and
+rerunning the command above; they do not modify the source checkout or
+original fit. The Rust binary's 27 unit methods pass. This does not establish
+external bus timing, power-cycle behavior, upgrade safety, or game support.
+
+The original MCU's updater reads `/SAROO/update/SSMaster.rbf` without an image
+version or hash check and will attempt to flash any file at that path. The
+guarded MCU80 App currently refuses FPGA05/06 before its auto-update path.
+Therefore this matched host result cannot yet be packaged as a safe upgrade
+from original firmware. A distinct FPGA80 update name and a reviewed
+transition-only update path are needed before release; after that, the new
+public bitstream still needs hardware and recovery qualification.
