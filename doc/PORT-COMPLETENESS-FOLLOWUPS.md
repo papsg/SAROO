@@ -1,7 +1,6 @@
 # Private-to-public port completeness follow-ups
 
-These entries close thirty selected gaps, partially port one more and
-identify one duplicate from
+These entries close thirty-one selected gaps and identify one duplicate from
 the private development history.
 The purpose of this ledger is to show what was ported into public `main`,
 including test-only changes. It does not rank findings by whether a current
@@ -24,7 +23,7 @@ commits.
 | 27 | `afb17879` | [`b64aa34`](https://github.com/papsg/SAROO/commit/b64aa34) | Exercise the bounded menu preview drain with two previews, partial progress, timer wrap, completion priority and idle/foreign ownership. |
 | 30 | `6b728c6d` | [`0978859`](https://github.com/papsg/SAROO/commit/0978859) | Sweep resolved archive identity through every first-sector directory position and later cluster positions. |
 | 34 | `d9ac2b5d` | [`1baf73a`](https://github.com/papsg/SAROO/commit/1baf73a), [`7244869`](https://github.com/papsg/SAROO/commit/7244869) | Check numeric address aliases and protected metadata/payload input refusal across ready, recovery and pending journal states. |
-| 35 (partial) | `cb2f9716` | [`d791f6e`](https://github.com/papsg/SAROO/commit/d791f6e) | Test selected backup API names, outputs, pending recovery, directory capacity and initializer overlap in the direct-source host binding; coupled MCU/FatFs coverage remains. |
+| 35 | `cb2f9716` | [`d791f6e`](https://github.com/papsg/SAROO/commit/d791f6e), [`8c39e7c`](https://github.com/papsg/SAROO/commit/8c39e7c) | Cover the full selected backup API argument matrix in the direct-source binding, then verify each guard class, pending recovery and complete directory capacity through the real MCU archive owner and FatFs. |
 | 36 | `bc592d82` | [`0bbf76b`](https://github.com/papsg/SAROO/commit/0bbf76b) | Sweep actual console/save request bodies through every reply word and check nested diagnostic-fault quarantine. |
 | 38 | `dfa2f1d1` | [`cd67b05`](https://github.com/papsg/SAROO/commit/cd67b05) | Combine the selected MCU handler and Saturn command gate across reset cut points and inherited requests. |
 | 48 | `b483124c` / AUD-RES-019 | [`2300cde`](https://github.com/papsg/SAROO/commit/2300cded240641a4239959998865be9a88068072) | Register deferred thread-flag processing at its existing ISR producer, not at every thread creation. |
@@ -613,14 +612,26 @@ adjacent and reversed storage for both virtual and BIOS modes. The only
 fixed-address adaptations map Saturn RAM locations to host allocations;
 production backup logic is compiled unchanged.
 
+The coupled follow-up runs the same selected Saturn backup source with the
+actual MCU primary-file functions and FatFs. Its 88 filesystem/operation cases
+cover protected names, outputs and payloads on both devices in ready/pending
+states; invalid initializer targets preserve a pending archive; and complete
+510/448-entry directories survive primary-owner reload on FAT32 and exFAT.
+Early refusals leave caller buffers and file I/O unchanged. Late payload refusals
+may first replay a pending durable record, which is checked by reading the
+recovered save. The coupled cases sample each guard class; the direct-source
+suite retains the exhaustive address/operation matrix.
+
 Run `python3 -B -m unittest discover -s tests -p test_save_journal_binding.py -v`
-and repeat with `SAROO_SAVE_JOURNAL_PROFILE=release`. All eleven methods pass
-under ASan/UBSan and O2. The [Sega Backup Library §§2.1–2.3](https://antime.kapsi.fi/sega/files/ST-162-R1-092994.pdf)
+and repeat with `SAROO_SAVE_JOURNAL_PROFILE=release`. All eleven direct-binding
+methods pass under ASan/UBSan and O2. Run
+`python3 -B -m unittest discover -s tests -p test_mcu_save_selected.py -v`
+and repeat with `SAROO_FIRMWARE_SAVE_PROFILE=release`. All fifteen coupled and
+inherited owner methods pass in both profiles. The [Sega Backup Library §§2.1–2.3](https://antime.kapsi.fi/sega/files/ST-162-R1-092994.pdf)
 defines the game-facing API. Protected SAROO workspaces and journal recovery
-are project-specific. This is a host transport model; the original private
-fixture also coupled the API to the MCU file owner and real FatFs. That
-remaining coupling is not yet represented by this selected test and is being
-tracked separately. No Saturn qualification is claimed.
+are project-specific. The exFAT cases use a host-only enabled FatFs format;
+standard firmware remains FAT32-only. No physical bus, SD or Saturn
+qualification is claimed.
 
 ## Lead 36: selected command reply and diagnostic-fault cases
 
@@ -677,7 +688,7 @@ Run `python3 -B -m unittest discover -s tests -p test_save_journal_binding.py -v
 and repeat with `SAROO_SAVE_JOURNAL_PROFILE=release`. The eleven direct binding
 methods pass under ASan/UBSan and O2. Run
 `python3 -B -m unittest discover -s tests -p test_mcu_save_selected.py -v`
-and repeat with `SAROO_FIRMWARE_SAVE_PROFILE=release`. Its two new methods cover
+and repeat with `SAROO_FIRMWARE_SAVE_PROFILE=release`. Its two session methods cover
 the sixteen coupled filesystem/session combinations; the ten inherited
 menu-owner methods pass in both profiles. These are host tests, not physical SD,
 power-loss, bus-timing or Saturn game qualification.
