@@ -1,6 +1,6 @@
 # Private-to-public port completeness follow-ups
 
-These entries close twenty-nine selected gaps, partially port one more and
+These entries close twenty-nine selected gaps, partially port two more and
 identify one duplicate from
 the private development history.
 The purpose of this ledger is to show what was ported into public `main`,
@@ -17,6 +17,7 @@ commits.
 | 8 | `3c773b0d` | [`6fbe3b5`](https://github.com/papsg/SAROO/commit/6fbe3b5) | Independently inspect complete SJR1 record bytes beyond the C decoder and CRC checks. |
 | 9 | `6ff1e686` / `d4847f56` | [`37909b3`](https://github.com/papsg/SAROO/commit/37909b3) | Restart real FatFs/SJR1 operations at ordered whole-sector cuts and verify complete old or new archives. |
 | 10 | `e4fe5cff` | [`fdee486`](https://github.com/papsg/SAROO/commit/fdee486) | Exercise all public backup entries while a transport owns the command lease, and route actual menu formatting through its owned output. |
+| 11 (partial) | `d2a451fe` | [`33c9796`](https://github.com/papsg/SAROO/commit/33c9796) | Test selected save-session admission, null/empty revocation and game-key aliases in overwritten recovery buffers; original real-FatFs coupling remains. |
 | 12 | `139fd48f` | [`9470128`](https://github.com/papsg/SAROO/commit/9470128) | Couple the selected menu channel, command gate, MCU dispatcher and foreground loop for rapid selection and progress under busy/error conditions. |
 | 18 | `0b8d2172` | [`5109b25`](https://github.com/papsg/SAROO/commit/5109b252dc2c2ac83f9758bcd442d3c2cb7873a3) | Compile-time admission for the retained file-range marker. |
 | 20 | `b4ba2dbf3` | [`9391405`](https://github.com/papsg/SAROO/commit/9391405fe161f2e50a9f96e99c09f13f66a3fc5a) | The CD file-end test accepts EFLS without requiring PEND. |
@@ -613,7 +614,7 @@ fixed-address adaptations map Saturn RAM locations to host allocations;
 production backup logic is compiled unchanged.
 
 Run `python3 -B -m unittest discover -s tests -p test_save_journal_binding.py -v`
-and repeat with `SAROO_SAVE_JOURNAL_PROFILE=release`. All ten methods pass
+and repeat with `SAROO_SAVE_JOURNAL_PROFILE=release`. All eleven methods pass
 under ASan/UBSan and O2. The [Sega Backup Library §§2.1–2.3](https://antime.kapsi.fi/sega/files/ST-162-R1-092994.pdf)
 defines the game-facing API. Protected SAROO workspaces and journal recovery
 are project-specific. This is a host transport model; the original private
@@ -643,6 +644,29 @@ Repeat with `SAROO_COMMAND_REPLY_PROFILE=release` and
 `SAROO_SAVE_JOURNAL_PROFILE=release`. The reply matrix passes both profiles;
 all four binding methods pass both profiles. These host checks do not qualify
 physical reset timing, cache coherency or a Saturn game.
+
+## Lead 11: selected save-session admission and key aliases (partial)
+
+Adapted from paps-g's private `d2a451fe7a040bf82ad51951fff784b926eb2b86`.
+The selected `game_save.c` and `save_runtime.c` now run together against the
+existing host archive and journal transport. Six cases check that an unselected
+or revoked game cannot access device 0, while cartridge backup remains usable.
+The pending case loses a durable journal reply, revokes the game key, then
+recovers its save on a fresh selection. Two cases pass a new game key stored
+inside a recovery workspace or backup shadow; recovery overwrites those
+buffers, so the test verifies that the next identity was copied before recovery
+and that both games retain their own save. An empty key returns to an
+unselected device 0. Caller outputs and write counts stay unchanged on refused
+operations. The [Sega Backup Library §§2.1–2.3](https://antime.kapsi.fi/sega/files/ST-162-R1-092994.pdf)
+defines the game-facing operations; game selection and the SJR1 journal are
+SAROO-specific.
+
+Run `python3 -B -m unittest discover -s tests -p test_save_journal_binding.py -v`
+and repeat with `SAROO_SAVE_JOURNAL_PROFILE=release`. All eleven binding methods
+pass under ASan/UBSan and O2. The original private session fixture also used
+the MCU file owner and real FatFs. That coupling remains open for this lead;
+these results are host-model evidence, not physical SD, power-loss or Saturn
+qualification.
 
 ## Lead 12: integrated menu channel and foreground progress
 
