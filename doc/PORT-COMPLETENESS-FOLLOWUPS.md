@@ -1,7 +1,7 @@
 # Private-to-public port completeness follow-ups
 
-These entries close twenty-four selected gaps and identify one duplicate from the
-private development history.
+These entries close twenty-four selected gaps, add one partial test expansion,
+and identify one duplicate from the private development history.
 The purpose of this ledger is to show what was ported into public `main`,
 including test-only changes. It does not rank findings by whether a current
 hardware failure has been observed. Original SAROO work remains credited to
@@ -19,6 +19,7 @@ commits.
 | 20 | `b4ba2dbf3` | [`9391405`](https://github.com/papsg/SAROO/commit/9391405fe161f2e50a9f96e99c09f13f66a3fc5a) | The CD file-end test accepts EFLS without requiring PEND. |
 | 27 | `afb17879` | [`b64aa34`](https://github.com/papsg/SAROO/commit/b64aa34) | Exercise the bounded menu preview drain with two previews, partial progress, timer wrap, completion priority and idle/foreign ownership. |
 | 30 | `6b728c6d` | [`0978859`](https://github.com/papsg/SAROO/commit/0978859) | Sweep resolved archive identity through every first-sector directory position and later cluster positions. |
+| 34 (partial) | `d9ac2b5d` | [`1baf73a`](https://github.com/papsg/SAROO/commit/1baf73a) | Check cached/uncached save-input addresses and initializer extents against independent numeric oracles; the coupled write matrix remains. |
 | 48 | `b483124c` / AUD-RES-019 | [`2300cde`](https://github.com/papsg/SAROO/commit/2300cded240641a4239959998865be9a88068072) | Register deferred thread-flag processing at its existing ISR producer, not at every thread creation. |
 | 49 | `b483124c` / AUD-RES-023 | [`4af6042`](https://github.com/papsg/SAROO/commit/4af6042958366713f03ca46b97e3c5651f6f921e) | Gate six empty RTX timeout events in the GNU App, with recorder and custom-hook refusal. |
 | 50 | `8da2769d` / AUD-MCU-029 | [`a5b3324`](https://github.com/papsg/SAROO/commit/a5b3324c2792ab77d27d059d74f6964c9417311f) | Preserve the exFAT short-FAT cross-owner write witness and its valid and guard-disabled controls. |
@@ -540,6 +541,25 @@ and repeat the new method with `SAROO_FIRMWARE_SAVE_PROFILE=release`. All ten
 methods pass under ASan/UBSan; the new position method passes at O2. The
 resolved-file owner rule is SAROO-specific. These synthetic host volumes do
 not qualify physical SD durability, concurrency or game behavior.
+
+## Lead 34: save-input numeric address cases (partial)
+
+Adapted from paps-g's private `d9ac2b5de2245ea7bd85b284586d4041c5a89653`.
+The selected public predicate already guards save workspaces and backup state.
+The new checked-in test compiles that actual predicate from
+`Firm_Saturn/save_runtime.c`, then compares cached and uncached address pairs,
+reserved-range edges, overflow sizes and initializer output overlaps with
+independent numeric oracles. Sega's [SCU User's Manual, ST-097-R5-072694,
+§1.2, Figures 1.3 and 1.5, printed pages 4 and 6](https://antime.kapsi.fi/sega/files/ST-097-R5-072694.pdf#page=20)
+shows the cache-through aliases; SAROO's protected ranges are project-specific.
+
+Both test methods pass under ASan/UBSan and O2. Disabling address-alias
+normalization in a test-only compile causes 229 numeric cases to fail.
+Run `python3 -B -m unittest discover -s tests -p test_save_input_bounds.py -v`
+and repeat with `SAROO_SAVE_INPUT_PROFILE=release`. This covers the numeric
+predicate, not a physical cache or a target linker map. The private six-location
+ready/recover/pending write matrix is still to be adapted to the public
+source-connected backup fixture; lead 34 remains partial until then.
 
 ## Lead 10: nested backup admission and owned menu formatting
 
