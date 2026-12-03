@@ -79,6 +79,23 @@ parent. This measures an eight-byte increase while the shared
 transfer function runs. Physical timing and peak stack use remain
 unqualified.
 
+## Join disk reset and transfer ownership
+
+The test-depth port adapts private paps-g `b483124c` to the current public
+`diskio.c`, `sdio_reset` and virtual-tray service source. A deterministic
+contending read/write probes the disk semaphore during controller reset and
+eight modeled identification waits, including before and after RCA
+publication. Other cases start reset while an ordinary read or write owns the
+driver, inject every CMSIS acquisition error, fail identification, and check
+resume, sync and retry cleanup. The current [disk wrapper](../Firm_MCU/FatFS/diskio.c)
+and [virtual-tray owner](../Firm_MCU/Saturn/saturn_main.c) define the handoff;
+the [CMSIS-RTOS2 semaphore contract](https://arm-software.github.io/CMSIS_5/RTOS2/html/group__CMSIS__RTOS__SemaphoreMgmt.html)
+supplies the acquisition/release semantics. All 29 related disk/media methods
+pass sanitizer and optimized profiles. Removing the recovery acquisition
+fails the overlapping-read/write case while the ready-resume control passes.
+The selected source is unchanged. The host scheduler uses immediate checked
+contention; physical timing and fairness remain unqualified.
+
 ## Validate exFAT allocation bitmap backing
 
 Adapted from paps-g `b483124c` (AUD-MCU-021). Mount now verifies
