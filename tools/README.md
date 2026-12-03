@@ -402,6 +402,24 @@ external Saturn/MCU/SDRAM interfaces remain unqualified even when reported slack
 passes. No hardware, clock-domain, signal-integrity or game acceptance follows.
 Host-tool checks remain part of `make -C tests check-host-tools`.
 
+### Supplemental FPGA timing review
+
+The [post-fit Tcl script](fpga/timing-review.tcl) is a source port of paps-g's
+private `a6f642479e2fc60c35724783108770feb5b9b8d1`. After a complete
+`firmware-build fpga` run, copy its `source` directory to a **new** ignored
+`tests/build` directory, then copy the Tcl script to that project's root.
+Run `quartus_sta -t timing-review.tcl` there through the same pinned
+compiler/runtime and `/saroo/run-quartus.sh` launcher. Do not run it in the
+original completed build directory: Quartus may update its database and the
+script writes `timing-review/cornerN-{setup,hold,recovery,removal}.rpt`.
+Check the `SAROO_CORNERS_COMPLETE` count, all twelve expected reports for
+the three currently available device models, the violation counts and the
+full log. A successful script exit alone is not timing qualification.
+
+The script adds no SDC exceptions or invented external delays. Its reports
+supplement the builder's standard summary; external bus timing, signal
+integrity and hardware behavior still require separate qualification.
+
 ## Native internal backup archive conversion
 
 The [native device-0 firmware](../doc/NATIVE-INTERNAL-BACKUP.md) needs
