@@ -46,6 +46,19 @@ Validation at public parent `0a29227eef4ddfa8233e46fe4dc525b9d3697174`:
 passes 46 methods. The FPGA80-guarded GNU MCU App image loads 62,376 bytes,
 104 fewer than this parent. DTCM span stays 51,416 bytes; direct frames for
 `save_io`, `load_savefile`, and `load_cover` are 40, 48, and 552 bytes. The
-private historical patch also factored validation helpers and a slot count;
-those are separate source-shape choices and are not claimed as part of this
-measured port. The host tests do not model physical SD recovery latency.
+private historical patch also factored validation helpers; those are separate
+source-shape choices. The host tests do not model physical SD recovery latency.
+
+### Complete-slot count follow-up
+
+The same private commit computed the complete slot count once before scanning
+the directory. On the current public archive, `(i + 1) * 65536 > size` is
+equivalent to `i >= size / 65536` for the bounded slot indices and file size.
+The follow-up passes 23 focused recovery/API/header methods and links at
+62,372 MCU bytes, four fewer than its parent. `load_savefile`'s direct frame
+falls from 48 to 40 bytes; DTCM remains unchanged.
+
+The old private `save_size` and `save_header` forms are not copied: they would
+reject MEMS files with opaque trailers, which the current public archive
+accepts, and would compare only 15 bytes of the current 16-byte slot signature.
+Keeping the public checks preserves these later, independently ported rules.

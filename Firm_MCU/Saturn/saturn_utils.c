@@ -719,13 +719,15 @@ int load_savefile(char *gameid)
         result = FR_INT_ERR;
         goto done;
     }
+    /* Only complete payloads may be published in the directory. */
+    u32 complete_slots = (u32)(f_size(&ss_fp) >> 16);
     for (int i = 1; i < 4096; i++) {
         u8 *entry = directory + i * 16;
         if (!entry[0]) {
             if (!empty) empty = i;
             continue;
         }
-        if ((u32)(i + 1) * 0x10000 > f_size(&ss_fp)) {
+        if ((u32)i >= complete_slots) {
             result = FR_INT_ERR;
             goto done;
         }
