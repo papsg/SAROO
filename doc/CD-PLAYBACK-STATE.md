@@ -132,6 +132,17 @@ across active, completed, aborted and initialized file work. Both CD
 profiles pass 191 methods. The GNU MCU App loads 63,276 bytes with
 2,260 bytes of ITCM space. Physical game playback remains unqualified.
 
+The 3 December test-depth follow-up adapts paps-g private `0b8d2172` without
+changing production code. It fills the final packed CD INDEX slot (2047) and
+checks 1,536 PLAY start/end requests across the first, middle and last tracks,
+including every index byte. This exercises the INDEX resolution described by
+[ST-162-062094, §8.2.2 No. 2.1, printed p. 82](https://antime.kapsi.fi/sega/files/ST-162-062094.pdf#page=70).
+The complete public drive suite passes 59 methods in both sanitizer and
+optimized profiles (one optional RTL check skipped). Changing the fixture's
+packed-index base by one fails the new boundary case while the existing sparse
+99-track control still passes. This is host coverage, not physical TOC or game
+qualification.
+
 ## Return unavailable TOC and session metadata
 
 Adapted from paps-g `748bfd8d` (MCU-CDC-032/033). With the tray open or no

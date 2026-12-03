@@ -374,6 +374,34 @@ static void full_track_capacity(void)
     }
     cdb.track_num=100;assert(!get_track_info(0x100));
 }
+/* Adapted from paps-g 0b8d2172: exercise the last packed INDEX slot through
+ * the selected PLAY handler, rather than testing metadata lookup in isolation. */
+static void full_index_boundaries(void)
+{
+    const unsigned selected[] = {0, 49, 98};
+    for (unsigned k=0; k<sizeof selected/sizeof *selected; ++k) {
+        ready();free(media);media=calloc(MAX_TRACKS,sizeof *media);assert(media);
+        cdb.tracks=media;cdb.track_num=MAX_TRACKS;
+        for (unsigned t=0;t<MAX_TRACKS;++t) media[t]=(TRACK_INFO){
+            .fad_0=150+t*200,.fad_start=150+t*200,
+            .fad_end=349+t*200,.max_index=1,.mode=1};
+        unsigned t=selected[k],first=media[t].fad_start,limit=media[t].fad_end+1;
+        unsigned leadout=media[MAX_TRACKS-1].fad_end+1;
+        media[t].max_index=99;media[t].index_base=1951;
+        for (unsigned i=0;i<98;++i) TEST_INDEX_WRITE(1950+i,first+i+1);
+        assert(TEST_INDEX_READ(2047)==first+98);
+        for (unsigned index=0;index<256;++index) {
+            unsigned position=((t+1)<<8)|index;
+            unsigned start=index<2?first:index<=99?first+index-1:
+                           t+1<MAX_TRACKS?(unsigned)media[t+1].fad_start:leadout;
+            unsigned end=index && index<99?first+index:limit;
+            cdb.play_type=0;request(position,0,0);assert(!play_cd());
+            assert(cdb.play_fad_start==start && cdb.play_fad_end==leadout);
+            cdb.play_type=0;request(0,position,0);assert(!play_cd());
+            assert(cdb.play_fad_start==150 && cdb.play_fad_end==end);
+        }
+    }
+}
 static void repeat_preservation(void)
 {
     /* Equivalent FAD, track-default and NOCHG requests do not start a new
@@ -1683,6 +1711,7 @@ int main(int argc,char **argv)
     case 55:command_names();break;
     case 56:unsupported_commands();break;
     case 57:subrw_session_lifetimes();break;
+    case 58:full_index_boundaries();break;
     }
     free(media);puts("pass: actual drive commands, helpers and worker fragments");return 0;
 }
