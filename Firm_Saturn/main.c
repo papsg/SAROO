@@ -2028,6 +2028,31 @@ static int start_menu_services(void)
 #endif
 }
 
+#ifdef SAROO_SAVE_GENERATION
+/* The private menu allowed A to retry STARTUP after a completed MCU error.
+ * Only retry while the command channel still has a valid session: a malformed
+ * reply poisons the command gate, and a missing channel capability needs a
+ * matched MCU/menu pair rather than another request. */
+static int start_menu_services_with_retry(void)
+{
+    int result;
+    int showed_error = 0;
+    while ((result = start_menu_services()) != 0) {
+        if (command_faulted() || !menu_command_ack()) {
+            nbg1_on();
+            printk("SAROO startup failed (%d). Reset to retry.\n", result);
+            return -1;
+        }
+        menu_error(&main_menu, "MCU startup failed (%d); A retries", result);
+        showed_error = 1;
+        u32 control;
+        do { control = conio_getc(); } while (!BUTTON_DOWN(control, PAD_A));
+    }
+    if (showed_error) menu_status(&main_menu, NULL);
+    return 0;
+}
+#endif
+
 int _main(void)
 {
 	reset_timer();
@@ -2041,12 +2066,17 @@ int _main(void)
 	detect_bios_type();
 
 	conio_init();
+#ifdef SAROO_SAVE_GENERATION
+	pad_init();
+	if (start_menu_services_with_retry()) return -1;
+#else
 	if (start_menu_services()) {
 		nbg1_on();
 		printk("SAROO startup did not complete. Reset to retry.\n");
 		return -1;
 	}
 	pad_init();
+#endif
 
 	printk("    SRAOOO start!\n");
 

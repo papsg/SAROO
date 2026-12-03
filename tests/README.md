@@ -1,5 +1,8 @@
 # Host regressions
 
+The [menu startup retry checks](../doc/MENU-STARTUP-RETRY.md) cover a completed
+MCU error followed by A retry and the reset-only fault/capability controls.
+
 Run the menu language regression with a C99 compiler supporting AddressSanitizer
 and UndefinedBehaviorSanitizer:
 

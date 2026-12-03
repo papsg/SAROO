@@ -1,5 +1,6 @@
 /* Model only the peer's command completion and the target's atomic primitive. */
 #include <assert.h>
+#include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -67,6 +68,51 @@ static int timer_reached(u32 now, u32 deadline)
 { return (int32_t)(now - deadline) >= 0; }
 #include "menu_channel.c"
 
+/* Model the UI around the production channel and the extracted startup retry
+ * function. The wire peer supplies real tagged errors or malformed replies. */
+typedef struct { int unused; } MENU_DESC;
+static MENU_DESC main_menu;
+static unsigned startup_version, input_reads, ui_errors, status_clears, reset_messages, layer_enables;
+#define PAD_A (1u << 10)
+#define BUTTON_DOWN(event, button) (((event) & (((button) << 16) | (button))) == \
+                                    (((button) << 16) | (button)))
+static int start_menu_services(void)
+{
+    menu_channel_init(startup_version);
+    return menu_request(SSCMD_STARTUP, 0);
+}
+static void nbg1_on(void) { layer_enables++; }
+static int printk(const char *format, ...)
+{
+    assert(strstr(format, "Reset to retry"));
+    reset_messages++;
+    return 0;
+}
+static void menu_error(MENU_DESC *menu, char *format, ...)
+{
+    assert(menu == &main_menu && strstr(format, "A retries"));
+    va_list args;
+    va_start(args, format);
+    int error = va_arg(args, int);
+    va_end(args);
+    assert(error < 0);
+    ui_errors++;
+}
+static void menu_status(MENU_DESC *menu, char *message)
+{
+    assert(menu == &main_menu && !message);
+    status_clears++;
+}
+static u32 conio_getc(void)
+{
+    assert(completions == 1 && !command_faulted());
+    assert(++input_reads <= 3);
+    if (input_reads != 3) return 0;
+    reply = SSCMD_SAVE_ACK;
+    return PAD_A | (PAD_A << 16);
+}
+#include "menu-startup-retry.inc"
+
 static void reset(unsigned version)
 {
     command_lock = command_ready = wire_command = wire_argument = 0;
@@ -79,6 +125,39 @@ static void reset(unsigned version)
     wire_limit = UINT32_MAX;
     memset(completed_arguments, 0, sizeof completed_arguments);
     menu_channel_init(version);
+    startup_version = version;
+    input_reads = ui_errors = status_clears = reset_messages = layer_enables = 0;
+}
+
+static void startup_retry(void)
+{
+    const int valid_errors[] = {-1, -2, -12, -19};
+    for (unsigned i = 0; i < sizeof valid_errors / sizeof valid_errors[0]; ++i) {
+        reset(1);
+        auto_complete = 1;
+        reply = (u16)valid_errors[i];
+        assert(!start_menu_services_with_retry());
+        assert(completions == 2 && input_reads == 3 && ui_errors == 1);
+        assert(status_clears == 1 && !reset_messages && !layer_enables);
+        assert(!command_faulted() && !command_lock && !wire_command);
+    }
+    reset(1);
+    auto_complete = 1;
+    assert(!start_menu_services_with_retry());
+    assert(completions == 1 && !input_reads && !ui_errors && !status_clears);
+
+    reset(1);
+    auto_complete = 1;
+    reply = 0x1234;
+    assert(start_menu_services_with_retry() == -1);
+    assert(completions == 1 && command_faulted() && command_lock == 0x81);
+    assert(!input_reads && !ui_errors && !status_clears && reset_messages == 1 && layer_enables == 1);
+
+    reset(0);
+    assert(start_menu_services_with_retry() == -1);
+    assert(!completions && !command_lock && !input_reads && !ui_errors);
+    assert(reset_messages == 1 && layer_enables == 1 && !menu_command_ack());
+    puts("PASS startup retry/fault/capability");
 }
 
 static void capability_and_ownership(void)
@@ -263,6 +342,7 @@ int main(int argc, char **argv)
     if (!strcmp(argv[1], "drain-stalled")) drain_stalled();
     else if (!strcmp(argv[1], "drain-completed")) drain_completed();
     else if (!strcmp(argv[1], "drain-idle")) drain_idle();
+    else if (!strcmp(argv[1], "startup-retry")) startup_retry();
     else if (argv[1][0] == 'c') capability_and_ownership();
     else if (argv[1][0] == 'r') reply_domains();
     else if (argv[1][0] == 'k') key_and_drain();

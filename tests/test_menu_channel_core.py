@@ -38,6 +38,13 @@ class MenuChannelCoreTests(unittest.TestCase):
         cls.addClassCleanup(cls.work.cleanup)
         work = Path(cls.work.name)
         write_protocol(work)
+        main = (ROOT / "Firm_Saturn/main.c").read_bytes()
+        start = main.index(b"static int start_menu_services_with_retry(void)")
+        end = main.index(b"\n}\n", start) + 3
+        (work / "menu-startup-retry.inc").write_bytes(main[start:end])
+        entry = main[main.index(b"int _main(void)"):]
+        selected = entry[entry.index(b"#ifdef SAROO_SAVE_GENERATION"):entry.index(b"#else")]
+        assert selected.index(b"pad_init();") < selected.index(b"start_menu_services_with_retry()")
         profile = os.environ.get("SAROO_MENU_CHANNEL_PROFILE", "sanitizer")
         if profile not in ("sanitizer", "release"):
             raise ValueError("unknown profile")
@@ -78,6 +85,9 @@ class MenuChannelCoreTests(unittest.TestCase):
 
     def test_idle_and_foreign_owner_admission_skip_timer(self):
         self.invoke("drain-idle")
+
+    def test_startup_retry_accepts_completed_error_but_not_fault_or_missing_channel(self):
+        self.invoke("startup-retry")
 
 
 if __name__ == "__main__":
