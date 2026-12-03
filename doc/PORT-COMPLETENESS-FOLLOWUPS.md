@@ -1,6 +1,6 @@
 # Private-to-public port completeness follow-ups
 
-These entries close thirty-two selected gaps and identify one duplicate from
+These entries close thirty-three selected gaps and identify one duplicate from
 the private development history.
 The purpose of this ledger is to show what was ported into public `main`,
 including test-only changes. It does not rank findings by whether a current
@@ -19,6 +19,7 @@ commits.
 | 10 | `e4fe5cff` | [`fdee486`](https://github.com/papsg/SAROO/commit/fdee486) | Exercise all public backup entries while a transport owns the command lease, and route actual menu formatting through its owned output. |
 | 11 | `d2a451fe` | [`33c9796`](https://github.com/papsg/SAROO/commit/33c9796), [`0aecb46`](https://github.com/papsg/SAROO/commit/0aecb46) | Test eight selected save-session scenarios against the actual MCU file owner and FatFs on FAT32/exFAT, including null/empty revocation, initializer admission, legacy capability and key aliases. |
 | 12 | `139fd48f` | [`9470128`](https://github.com/papsg/SAROO/commit/9470128) | Couple the selected menu channel, command gate, MCU dispatcher and foreground loop for rapid selection and progress under busy/error conditions. |
+| 14 | `5b7729cc` | [`ef8d90e`](https://github.com/papsg/SAROO/commit/ef8d90e) | Couple the selected menu launch channel and save session to the actual MCU disc loader, save owner and FatFs for launch, refusal and recovery cases. |
 | 18 | `0b8d2172` | [`5109b25`](https://github.com/papsg/SAROO/commit/5109b252dc2c2ac83f9758bcd442d3c2cb7873a3) | Compile-time admission for the retained file-range marker. |
 | 20 | `b4ba2dbf3` | [`9391405`](https://github.com/papsg/SAROO/commit/9391405fe161f2e50a9f96e99c09f13f66a3fc5a) | The CD file-end test accepts EFLS without requiring PEND. |
 | 27 | `afb17879` | [`b64aa34`](https://github.com/papsg/SAROO/commit/b64aa34) | Exercise the bounded menu preview drain with two previews, partial progress, timer wrap, completion priority and idle/foreign ownership. |
@@ -741,6 +742,36 @@ coalescing are SAROO-specific. These tests do not establish physical bus
 timing or Saturn UI acceptance. The private flat catalog test was not copied
 because current public selection uses the browser; its separate browser
 fixtures remain the control for that path.
+
+## Lead 14: selected media launch across save-session ownership
+
+Adapted from paps-g's private `5b7729cc058dd6afaec1358a72bd2c0f2f448122`.
+The new coupled host fixture runs the selected `menu_channel.c`,
+`menu_launch.c`, `game_save.c`, `save_runtime.c` and MCU `load_disc` and
+`load_savefile` bodies with real FatFs archive files. It writes a synthetic
+Saturn IP header into a host ISO file so the selected `get_gameid` reads and
+publishes the full game key. The host substitutes the command peer, disc
+parser and fixed Saturn addresses. The companion MCU-handler and menu-channel
+fixtures separately exercise their selected command bodies; this fixture
+checks the resulting launch/save boundary on real filesystem data.
+
+The 28 FAT32/exFAT cases cover game, audio, stop and physical save selection;
+failed load and failed slot lookup with retry; busy and missing-capability
+refusal; both devices' pending-write refusal; and both devices' pending commit,
+including write failure and retry. They check save identity, the unselected
+state after non-game or failed loads, unchanged archives on refused actions,
+and unchanged opposite-device archive bytes after a pending commit. The
+[Sega Backup Library §§2.1–2.3](https://antime.kapsi.fi/sega/files/ST-162-R1-092994.pdf)
+describes the game-facing backup calls; SAROO launch ownership and FatFs archive
+layout are private firmware contracts.
+
+Run `python3 -B -m unittest discover -s tests -p test_mcu_save_launch.py -v`
+and repeat with `SAROO_FIRMWARE_SAVE_PROFILE=release`. All four methods and
+28 subcases pass under ASan/UBSan and optimized O2. The existing selected
+save-session suite passes all 15 discovered methods under ASan/UBSan.
+The source and generated-input manifests keep the test publicly reproducible.
+These are host filesystem and modeled-command results, not Saturn bus timing,
+physical SD behavior or hardware save qualification.
 
 ## Lead 38: integrated MCU-handler reset cut points
 
