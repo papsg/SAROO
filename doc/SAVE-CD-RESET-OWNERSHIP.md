@@ -135,6 +135,16 @@ then services it at the next checkpoint. Both CD profiles pass
 The GNU MCU App links 64,556 load bytes with 980 bytes of ITCM
 space. The preemption sequence is a host model.
 
+The publication follow-up adapts the private paps-g `c6dc9847` test to the
+current public worker and drive commands. It gates a timed-out request at the
+decision and idle-publication boundaries, then issues replacement SEEK/PLAY
+commands: six replacement decisions and 24 idle/late-ack sequences. The
+selected-source fixture passes under address/undefined sanitizers, optimized
+code and ThreadSanitizer. A stale keep-reader decision and a late idle-state
+publication each fail their respective case while the unrelated control
+passes. This checks host interleavings of the command ownership described in
+the Sega drive-control reference above; it does not qualify physical timing.
+
 ## Wake CD pacing for drive handoff
 
 Adapted from paps-g `39a45215` (MCU-CDC-038). Drive commands used
