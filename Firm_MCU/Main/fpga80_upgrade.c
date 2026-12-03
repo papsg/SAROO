@@ -143,7 +143,7 @@ static u8 reverse_bits(u8 x)
 }
 
 /* Flash operations are separately mocked for failure-injection tests. */
-#ifdef FPGA80_UPGRADE_TEST
+#if defined(FPGA80_UPGRADE_TEST) && !defined(FPGA80_UPGRADE_SPI_TEST)
 static int flash_identify(void);
 static int flash_status(void);
 static int flash_set_status(u8 value);

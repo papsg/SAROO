@@ -51,6 +51,14 @@ def main():
             )
             subprocess.run([str(binary), str(fixture)], check=True)
             print(f"{name}: raw={raw_hash} encoded={flash_hash}")
+        spi_binary = directory / "spi"
+        subprocess.run(
+            ["cc", "-std=c11", "-O1", "-g", "-Wall", "-Wextra", "-Werror",
+             "-fsanitize=address,undefined", "-fno-omit-frame-pointer",
+             str(ROOT / "tests/fpga80_upgrade_spi.c"), "-o", str(spi_binary)],
+            check=True,
+        )
+        subprocess.run([str(spi_binary)], check=True)
 
 
 if __name__ == "__main__":

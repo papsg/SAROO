@@ -277,9 +277,21 @@ with a reproducible synthetic RBF. Passing `--rbf` additionally exercises the
 exact public FPGA80 candidate. It covers SHA vectors, wrong or short files,
 short reads, failed closes and marker sync/readback, unsupported revisions and
 flash identities, changed/failed preimage reads, interrupted erase/program,
-failed programmed-sector readback and refusal of a second attempt. These are
-host checks, not a physical flash qualification. The selected board's latest
-record reports FPGA80 already installed; an older-FPGA hardware transition
-must wait for a separately verified recovery writer or programmer and a pinned
-current preimage. No installation instructions or upgrade artifact are
-published from this host result.
+failed programmed-sector readback and refusal of a second attempt. The same
+command also runs a byte-level SST25 model against the production SPI command
+sequence, including ID, status protection, fast read, sector erase, single-byte
+program and readback. These are host checks, not a physical flash qualification.
+
+The selected board's latest record reports FPGA80 already installed, so it
+cannot exercise the older-FPGA transition without first replacing a working
+image. The archived independent direct-SPI recovery writer was proven on this
+board, but its write admissions are pinned to historical flash images. It is
+not a recovery writer for a newly read preimage or this public candidate.
+Moreover, the public MCU80 build does not provide the private USB RAM-loader
+transport used by that writer; a RAM-only MCU80 trial would have to preserve
+the installed USB-capable firmware, or use a separate programmer. Before any
+physical write, identify a compatible older-FPGA cart, verify independent
+read-only access with its FPGA held in reset, save two matching complete current
+flash reads, and prepare and verify a recovery writer for that exact preimage
+or a working external programmer. No installation instructions or upgrade
+artifact are published from this host result.
