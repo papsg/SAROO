@@ -50,9 +50,11 @@ int command_memcmp(void *left, void *right, int count)
 #endif
 
 const u8 test_game_id[16] = "TESTGAME00000001";
+static const u8 second_game_id[16] = "OTHERGAME0000001";
 u32 test_work_pointer;
 _Alignas(8) u8 test_work[0x100 + SJ_WRITE_BYTES];
 static u8 journal_disk[SJ_MAX_BYTES];
+static u8 second_slot_disk[0x10000];
 static unsigned journal_size, journal_exists, journal_writes, primary_writes;
 static int fail_body, fail_header_reply, fail_apply, fail_partial;
 #ifdef SAROO_SAVE_GENERATION
@@ -130,7 +132,8 @@ int archive_find_slot(const u8 *key, void *workspace, u32 capacity)
 {
     (void)workspace;
     assert(capacity >= 512 && capacity <= SJ_WRITE_BYTES);
-    return key && !memcmp(key, test_game_id, 16) ? 65536 : -4;
+    if (key && !memcmp(key, test_game_id, 16)) return 65536;
+    return key && !memcmp(key, second_game_id, 16) ? 2 * 65536 : -4;
 }
 
 int archive_command(unsigned device, u32 offset, void *data, int length)
@@ -145,8 +148,14 @@ int archive_command(unsigned device, u32 offset, void *data, int length)
     else {
         assert(offset >= 65536);
         offset -= 65536;
-        disk = slot_disk;
-        extent = sizeof(slot_disk);
+        if (offset >= sizeof(slot_disk)) {
+            offset -= sizeof(slot_disk);
+            disk = second_slot_disk;
+            extent = sizeof(second_slot_disk);
+        } else {
+            disk = slot_disk;
+            extent = sizeof(slot_disk);
+        }
     }
     assert(offset <= extent && size <= extent - offset);
     if (length < 0) {
@@ -713,6 +722,106 @@ static void backup_api_initialization(int dev, const char *mode, const char *cas
            dev, mode, case_name);
     free(work_before); free(shared_before); free(slot_before); free(mems_before);
 }
+
+/* Adapted from paps-g d2a451fe: an unselected or explicitly revoked
+ * internal slot cannot expose stale save state. Recovery may overwrite a
+ * caller's next key if it aliases the journal workspace or backup shadow. */
+static void session_rejected(int dev)
+{
+    BUPDIR dir = directory("TEST0000001", 32), old_dir = dir;
+    BUPSTAT stat; memset(&stat, 0x5a, sizeof stat);
+    BUPSTAT old_stat = stat;
+    u8 bytes[32]; memset(bytes, 0xa5, sizeof bytes);
+    unsigned writes = journal_writes, primaries = primary_writes;
+    assert(bup_sel_part(dev, 0) == BUP_BROKEN);
+    assert(bup_stat(dev, 0, &stat) == BUP_BROKEN);
+    assert(bup_read(dev, dir.file_name, bytes) == BUP_BROKEN);
+    assert(bup_dir(dev, dir.file_name, 1, &dir) == 0);
+    assert(bup_verify(dev, dir.file_name, bytes) == BUP_BROKEN);
+    assert(bup_write(dev, &dir, bytes, 0) == BUP_BROKEN);
+    assert(bup_delete(dev, dir.file_name) == BUP_BROKEN);
+    assert(bup_format(dev) == BUP_BROKEN);
+    assert(!memcmp(&dir, &old_dir, sizeof dir));
+    assert(!memcmp(&stat, &old_stat, sizeof stat));
+    for (unsigned i = 0; i < sizeof bytes; i++) assert(bytes[i] == 0xa5);
+    assert(journal_writes == writes && primary_writes == primaries);
+}
+
+static void save_session_admission(const char *case_name)
+{
+    journal_state = JOURNAL_LEGACY;
+    initialize();
+    BUPDIR target = directory("TEST0000001", 32);
+    u8 bytes[32]; memset(bytes, 0x97, sizeof bytes);
+    assert(!sro_bup_write(0, &target, bytes, 0));
+    reload_model();
+    assert(!journal_start() && journal_state == JOURNAL_READY && !journal_slot);
+    session_rejected(0);
+    if (!strcmp(case_name, "unselected")) {
+        BUPSTAT stat;
+        assert(!bup_sel_part(1, 0) && !bup_stat(1, 0, &stat));
+        BUPDIR cart = directory("CARTONLY001", 32);
+        assert(!bup_write(1, &cart, bytes, 0));
+        session_rejected(0);
+        assert(!journal_select(test_game_id));
+        assert(backup_enter());
+        check_save(0, &target, bytes);
+        check_save(1, &cart, bytes);
+        assert(command_leave());
+    } else if (!strcmp(case_name, "empty")) {
+        assert(!journal_select(test_game_id));
+        const u8 empty[16] = {0};
+        assert(!journal_select(empty) && !journal_slot);
+        session_rejected(0);
+        assert(!journal_select(test_game_id));
+        assert(backup_enter());
+        check_save(0, &target, bytes);
+        assert(command_leave());
+    } else {
+        assert(!journal_select(test_game_id));
+        if (!strcmp(case_name, "null") || !strcmp(case_name, "null-pending")) {
+            if (!strcmp(case_name, "null-pending")) {
+                target.date++;
+                fail_header_reply = 1;
+                assert(bup_write(0, &target, bytes, 0) == BUP_BROKEN);
+                assert(journal_state == JOURNAL_RECOVER);
+            }
+            assert(journal_select(NULL) == BUP_BROKEN);
+            session_rejected(0); session_rejected(1);
+            assert(!journal_start());
+            session_rejected(0);
+            assert(!journal_select(test_game_id));
+        } else {
+            assert(!strcmp(case_name, "workspace") || !strcmp(case_name, "shadow"));
+            memcpy(second_slot_disk, slot_disk, sizeof slot_disk);
+            target.date++;
+            u8 changed[32];
+            for (unsigned i = 0; i < sizeof changed; i++) changed[i] = bytes[i] ^ 0x5a;
+            fail_header_reply = 1;
+            assert(bup_write(0, &target, changed, 0) == BUP_BROKEN);
+            assert(journal_state == JOURNAL_RECOVER);
+            u8 *alias = !strcmp(case_name, "workspace") ? test_work + 0x100 : test_shared + 128;
+            memcpy(alias, second_game_id, 16);
+            assert(!journal_select(alias));
+            assert(journal_state == JOURNAL_READY && journal_slot == 2 * 65536);
+            assert(!memcmp(journal_key, second_game_id, 16));
+            assert(backup_enter());
+            BUPDIR old = target; old.date--;
+            check_save(0, &old, bytes);
+            assert(command_leave());
+            assert(!journal_select(test_game_id));
+            assert(backup_enter());
+            check_save(0, &target, changed);
+            assert(command_leave());
+        }
+        if (strcmp(case_name, "workspace") && strcmp(case_name, "shadow")) {
+            assert(backup_enter());
+            check_save(0, &target, bytes);
+            assert(command_leave());
+        }
+    }
+    printf("PASS selected save session %s\n", case_name);
+}
 #endif
 
 int main(int argc, char **argv)
@@ -720,6 +829,10 @@ int main(int argc, char **argv)
     assert(argc == 5);
     const char *failure = argv[4];
 #ifdef SAROO_SAVE_GENERATION
+    if (!strcmp(argv[2], "session")) {
+        save_session_admission(argv[3]);
+        return 0;
+    }
     if (!strcmp(argv[2], "api-init")) {
         backup_api_initialization(atoi(argv[1]), argv[3], argv[4]);
         return 0;

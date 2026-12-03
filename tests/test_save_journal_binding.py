@@ -241,6 +241,19 @@ int command_memcmp(void *, void *, int);
                                          result.stdout + result.stderr)
                         self.assertIn("PASS selected backup initializer", result.stdout)
 
+    def test_selected_save_session_admission_and_key_aliases(self):
+        for case in ("unselected", "empty", "null", "null-pending",
+                     "workspace", "shadow"):
+            with self.subTest(case=case):
+                result = subprocess.run(
+                    [str(self.binary), "0", "session", case, "-"],
+                    capture_output=True, text=True, timeout=90,
+                    env={**os.environ, "UBSAN_OPTIONS": "halt_on_error=1",
+                         "ASAN_OPTIONS": "detect_leaks=0"})
+                self.assertEqual(result.returncode, 0,
+                                 result.stdout + result.stderr)
+                self.assertIn("PASS selected save session", result.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()
