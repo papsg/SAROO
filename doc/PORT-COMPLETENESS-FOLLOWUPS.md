@@ -1,6 +1,6 @@
 # Private-to-public port completeness follow-ups
 
-These entries close twenty-five selected gaps, add one partial test expansion,
+These entries close twenty-six selected gaps, add one partial test expansion,
 and identify one duplicate from the private development history.
 The purpose of this ledger is to show what was ported into public `main`,
 including test-only changes. It does not rank findings by whether a current
@@ -14,6 +14,7 @@ commits.
 | 4 | `d5cb72ea` | [`67749e5`](https://github.com/papsg/SAROO/commit/67749e5) | The coupled backup/FatFs fixture checks recovery on the next ordinary request, without a test-only file reopen. |
 | 6 | `74999ab0` | [`f35c6b7`](https://github.com/papsg/SAROO/commit/f35c6b7) | The same coupled fixture carries tagged save commands and replies through actual FatFs failure/retry cases. |
 | 8 | `3c773b0d` | [`6fbe3b5`](https://github.com/papsg/SAROO/commit/6fbe3b5) | Independently inspect complete SJR1 record bytes beyond the C decoder and CRC checks. |
+| 9 | `6ff1e686` / `d4847f56` | [`37909b3`](https://github.com/papsg/SAROO/commit/37909b3) | Restart real FatFs/SJR1 operations at ordered whole-sector cuts and verify complete old or new archives. |
 | 10 | `e4fe5cff` | [`fdee486`](https://github.com/papsg/SAROO/commit/fdee486) | Exercise all public backup entries while a transport owns the command lease, and route actual menu formatting through its owned output. |
 | 18 | `0b8d2172` | [`5109b25`](https://github.com/papsg/SAROO/commit/5109b252dc2c2ac83f9758bcd442d3c2cb7873a3) | Compile-time admission for the retained file-range marker. |
 | 20 | `b4ba2dbf3` | [`9391405`](https://github.com/papsg/SAROO/commit/9391405fe161f2e50a9f96e99c09f13f66a3fc5a) | The CD file-end test accepts EFLS without requiring PEND. |
@@ -116,6 +117,30 @@ Run `python3 -B -m unittest discover -s tests -p test_save_journal_core.py -v`:
 all three methods pass under ASan/UBSan. The focused wire method also passes
 at O2 with `SAROO_SAVE_JOURNAL_PROFILE=release`. This ports test-oracle depth,
 not a firmware change or physical power-cut qualification.
+
+## Lead 9: real-FatFs ordered-sector interruptions
+
+Adapted from paps-g's private `6ff1e686082560d5e64c087ac85ab4a4404fc826`
+and `d4847f56c97bb4b13d5cd3fde7ac660c1673a3c6`. The new test links the
+selected [SJR1 record core](../Firm_Saturn/save_journal.c) and
+[FatFs](../Firm_MCU/FatFS/ff.c) to a host file-backed sector device. Each
+interruption exits the process immediately after a whole 512-byte sector is
+persisted. A new process mounts the same FAT32 image, recovers the journal and
+checks that the primary archive is entirely old or entirely new while a
+neighboring file remains byte-for-byte intact. An independently parked active
+journal also undergoes recovery cuts and retries. The fixture bounds each
+journal read to `SJ_REPLAY_BYTES` and includes no-cut publication/recovery
+controls.
+
+Device 0 tests all 278 publication and 131 recovery sector cut points. The
+larger device 1 tests 146 of 2,047 publication sectors and 73 of 979 recovery
+sectors, including each traced I/O boundary and regular interior samples.
+Both methods pass ASan/UBSan and O2. Run
+`python3 -B -m unittest discover -s tests -p test_save_journal_sectorcuts.py -v`
+and repeat with `SAROO_SAVE_SECTORCUT_PROFILE=release`. This is a host
+whole-sector durability model for SAROO's private journal protocol. It does
+not simulate torn sectors, SD-controller caches, physical power removal or a
+Saturn game's save API.
 
 ## Lead 18: retained file-range marker
 
