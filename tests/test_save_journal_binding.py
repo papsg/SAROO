@@ -133,6 +133,15 @@ int command_memcmp(void *, void *, int);
                     self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                     self.assertIn("PASS", result.stdout)
 
+    def test_owned_read_diagnostic_fault_quarantines_commands(self):
+        result = subprocess.run(
+            [str(self.binary), "0", "32", "diagnostic-fault", "none"],
+            capture_output=True, text=True, timeout=90,
+            env={**os.environ, "UBSAN_OPTIONS": "halt_on_error=1",
+                 "ASAN_OPTIONS": "detect_leaks=0"})
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("PASS owned read diagnostic fault quarantine", result.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

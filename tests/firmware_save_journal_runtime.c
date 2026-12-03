@@ -9,6 +9,7 @@
  * allocator, journal binding, public backup entries and record core are the
  * actual production sources compiled with the staged integration enabled. */
 static int model_lease, model_busy, model_fault, model_leaves;
+static int inject_diagnostic_fault;
 
 int command_enter(void)
 {
@@ -33,7 +34,16 @@ int command_reply(int tag, int minimum, int maximum)
     assert(model_lease || journal_state == JOURNAL_LEGACY);
     return test_arg;
 }
-int command_printk(char *fmt, ...) { (void)fmt; return 0; }
+int command_printk(char *fmt, ...)
+{
+    (void)fmt;
+    if (inject_diagnostic_fault) {
+        assert(model_lease);
+        command_fault();
+        return -2;
+    }
+    return 0;
+}
 int printk(char *fmt, ...) { (void)fmt; return 0; }
 int command_memcmp(void *left, void *right, int count)
 { return memcmp(left, right, (size_t)count); }
@@ -363,11 +373,38 @@ static void refuse_native_growth(int size)
 }
 #endif
 
+#ifdef SAROO_SAVE_GENERATION
+/* Adapted from paps-g bc592d82: an owned read must not clear a command fault
+ * raised by its diagnostic output, or accept another command afterward. */
+static void read_diagnostic_fault(void)
+{
+    journal_state = JOURNAL_LEGACY;
+    initialize();
+    BUPDIR dir = directory("KEEP0000001", 32);
+    u8 *bytes = payload(32, 7), output[32];
+    assert(!sro_bup_write(0, &dir, bytes, 0));
+    reload_model();
+    assert(!journal_start() && !journal_select(test_game_id));
+    unsigned before_journal = journal_writes, before_primary = primary_writes;
+    inject_diagnostic_fault = 1;
+    assert(bup_read(0, dir.file_name, output) == BUP_BROKEN);
+    assert(model_fault && model_lease && !command_enter());
+    assert(journal_writes == before_journal && primary_writes == before_primary);
+    assert(bup_read(0, dir.file_name, output) == BUP_BROKEN);
+    puts("PASS owned read diagnostic fault quarantine");
+    free(bytes);
+}
+#endif
+
 int main(int argc, char **argv)
 {
     assert(argc == 5);
     const char *failure = argv[4];
 #ifdef SAROO_SAVE_GENERATION
+    if (!strcmp(argv[3], "diagnostic-fault")) {
+        read_diagnostic_fault();
+        return 0;
+    }
     if (!strncmp(failure, "nested-", 7)) {
         nested_probe_enabled = 1;
         failure += 7;
