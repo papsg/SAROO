@@ -1,6 +1,6 @@
 # Private-to-public port completeness follow-ups
 
-These entries close thirty-one selected gaps and identify one duplicate from
+These entries close thirty-two selected gaps and identify one duplicate from
 the private development history.
 The purpose of this ledger is to show what was ported into public `main`,
 including test-only changes. It does not rank findings by whether a current
@@ -13,6 +13,7 @@ commits.
 | --- | --- | --- | --- |
 | 4 | `d5cb72ea` | [`67749e5`](https://github.com/papsg/SAROO/commit/67749e5) | The coupled backup/FatFs fixture checks recovery on the next ordinary request, without a test-only file reopen. |
 | 6 | `74999ab0` | [`f35c6b7`](https://github.com/papsg/SAROO/commit/f35c6b7) | The same coupled fixture carries tagged save commands and replies through actual FatFs failure/retry cases. |
+| 7 | `11836b8c` | [`61e15c3`](https://github.com/papsg/SAROO/commit/61e15c3) | Pair five 64-byte title-hash boundary patterns with actual cover lookup, image display and cache reuse on FatFs media. |
 | 8 | `3c773b0d` | [`6fbe3b5`](https://github.com/papsg/SAROO/commit/6fbe3b5) | Independently inspect complete SJR1 record bytes beyond the C decoder and CRC checks. |
 | 9 | `6ff1e686` / `d4847f56` | [`37909b3`](https://github.com/papsg/SAROO/commit/37909b3) | Restart real FatFs/SJR1 operations at ordered whole-sector cuts and verify complete old or new archives. |
 | 10 | `e4fe5cff` | [`fdee486`](https://github.com/papsg/SAROO/commit/fdee486) | Exercise all public backup entries while a transport owns the command lease, and route actual menu formatting through its owned output. |
@@ -104,6 +105,27 @@ The coupled fixture models the command transport and still compiles the
 compatibility backup path; separate tests cover the standard generation
 decoder and journal binding. These host results do not qualify physical
 transport timing, power loss or Saturn behavior.
+
+## Lead 7: full title hash through artwork lookup and cache
+
+Adapted from paps-g's private `11836b8c93ea36c8463f974220967f21bb2532f3`.
+The public firmware already hashes the complete 64-byte disc-IP title for
+cover matching, and the standalone hash fixture checks its arithmetic. The
+missing coupled case now writes each expected hash into a cover index on
+synthetic FatFs media, asks the selected cover reader to match five title
+patterns, checks the decoded image and displayed pixels, then requests the
+same cover again. The second request must reuse the cached result without
+another file read or disc-IP lookup. Existing malformed-header tests provide
+the nonmatching control. This port changes no firmware behavior.
+
+Run `python3 -B -m unittest discover -s tests -p test_mcu_save_cover.py -v`
+and repeat with `SAROO_FIRMWARE_SAVE_PROFILE=release`. All thirteen integration
+methods pass, including the new method's five cases, in both profiles. The
+standalone four-method hash suite
+also passes in both profiles with `-p test_cover_hash.py`. These checks use
+host-generated media and do not qualify physical SD, display timing or Saturn
+behavior. The title hash and cover index are SAROO-specific; Sega has no
+applicable specification for this lookup.
 
 ## Lead 8: independent complete SJR1 wire oracle
 
