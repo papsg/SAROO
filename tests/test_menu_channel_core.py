@@ -14,6 +14,7 @@ BUILD = ROOT / "tests/build/menu-channel-core"
 WIRE_NAMES = (
     "SSCMD_SAVE_ACK", "SSCMD_SELECT", "SSCMD_CHECK", "SSCMD_UPDATE",
     "SSCMD_LISTDISC", "SSCMD_LISTBINS", "SSCMD_STARTUP", "SSCMD_LOADDISC",
+    "SSCMD_FILEWR",
     "SSCMD_FIRSTDISC", "SSCMD_ROMDISC", "SSCMD_LSAVE",
     "SELECT_ENTER", "SELECT_EXIT",
 )
@@ -85,6 +86,12 @@ class MenuChannelCoreTests(unittest.TestCase):
 
     def test_idle_and_foreign_owner_admission_skip_timer(self):
         self.invoke("drain-idle")
+
+    def test_queued_preview_stays_sealed_after_foreign_owner_fault(self):
+        self.invoke("foreign-fault-queued")
+
+    def test_inherited_command_drains_before_new_request_and_retry(self):
+        self.invoke("inherited-bootstrap")
 
     def test_startup_retry_accepts_completed_error_but_not_fault_or_missing_channel(self):
         self.invoke("startup-retry")

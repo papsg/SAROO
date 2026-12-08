@@ -282,6 +282,34 @@ static void folder_io(int which)
     assert(!list_folder(folder) && total_disc == 2 && *(u32 *)memory.image == 2);
     guards();
 }
+/* Adapted from paps-g 6f1ab00f: mixed tagged BIN entries at both catalog limits. */
+static void folder_capacity(int count, int long_names)
+{
+    char name[256];
+    for (int i=0; i<count; ++i) {
+        snprintf(name,sizeof(name),"B%07d",i);
+        if (long_names) { memset(name+8,'x',247); name[255]=0; }
+        create("/SAROO/BIN",name,i&1);
+    }
+    reset_scan();
+    int result=list_folder("/SAROO/BIN");
+    int fits=count<=(long_names?520:2559);
+    assert((result==0)==fits);
+    assert(total_disc==(fits?count:0));
+    assert(*(u32*)memory.image==(u32)(fits?count:0));
+    if (fits) {
+        for (int i=0; i<count; ++i) {
+            u32 entry=(u32)disc_path[i];
+            assert(!!(entry & BIN_DIRECTORY_ENTRY)==(i&1));
+            assert((entry & ~BIN_DIRECTORY_ENTRY)>=0x2800);
+            assert((entry & ~BIN_DIRECTORY_ENTRY)<0x23000);
+            assert(strlen(path_str+(entry & ~BIN_DIRECTORY_ENTRY))==(unsigned)(long_names?255:8));
+        }
+        if (long_names) assert(pbptr==0x23000);
+    }
+    assert(!image_clears);
+    guards();
+}
 /* Adapted from paps-g b483124c. Exercise the real sorter and comparator
  * against libc ordering and an independent count of entry identities. */
 enum { SORT_MAX_ENTRIES = (0x2800 - 4) / 4 };
@@ -537,6 +565,8 @@ int MCU_DISCOVERY_TEST_ENTRY(int argc,char **argv)
     else if(!strcmp(mode,"folders"))folders();
     else if(!strcmp(mode,"folder-paths"))folder_paths();
     else if(!strcmp(mode,"folder-io"))folder_io(value);
+    else if(!strcmp(mode,"folder-count-capacity"))folder_capacity(value,0);
+    else if(!strcmp(mode,"folder-name-capacity"))folder_capacity(value,1);
     else if(strstr(mode,"fault"))failure(mode,value);
     else if(!strcmp(mode,"list") || !strcmp(mode,"bins"))list_case(!strcmp(mode,"bins"),value);
     else if(strstr(mode,"capacity"))capacity(value,!strcmp(mode,"name-capacity"),!strcmp(mode,"sorted-capacity")?1:!strcmp(mode,"reverse-capacity")?2:0);

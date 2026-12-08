@@ -105,15 +105,27 @@ static void check_power_gate(void)
     for (int mode = 0; mode < 2; mode++) {
         for (int choice = 0; choice < 2; choice++) {
             if (!mode && !choice) continue;
-            sel_mode = mode;
-            int button = choice ? PAD_Z : PAD_A;
-            use_sys_load = 7;
-            commands = errors = binary_calls = off_calls = on_calls = player_calls = 0;
-            power_error = -3;
-            assert(!sel_handle((button << 16) | button));
-            assert(!commands && !binary_calls && !player_calls && use_sys_load == 7);
-            assert(errors == 1 && error_value == -3);
-            assert(on_calls == (mode && choice) && off_calls == !(mode && choice));
+            for (int error = -1; error >= -6; --error) {
+                sel_mode = mode;
+                int button = choice ? PAD_Z : PAD_A;
+                use_sys_load = 7;
+                next_reply = 0;
+                reply_arg = 0xdead;
+                command_word = 0;
+                commands = errors = bios_calls = binary_calls = off_calls = on_calls = player_calls = 0;
+                power_error = error;
+                assert(!sel_handle((button << 16) | button));
+                assert(!commands && !bios_calls && !binary_calls && !player_calls && use_sys_load == 7);
+                assert(errors == 1 && error_value == error);
+                assert(on_calls == (mode && choice) && off_calls == !(mode && choice));
+
+                power_error = 0;
+                errors = 0;
+                assert(!sel_handle((button << 16) | button));
+                assert(on_calls == 2 * (mode && choice) && off_calls == 2 * !(mode && choice));
+                assert(!errors && !bios_calls && binary_calls == mode && player_calls == !mode);
+                assert(commands == !mode && use_sys_load == (mode ? 7 : 0));
+            }
         }
     }
 }

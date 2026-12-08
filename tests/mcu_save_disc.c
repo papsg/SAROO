@@ -481,6 +481,8 @@ static void swap_failure(int value)
 }
 static void quiesce(int value)
 {
+    int directory=value>=8;
+    if(directory)value=(value-8)%2+(value>=10?5:0);
     u8 retry[32]={0};
     if(value==2 || value==3) {
         fixture(0,32);BUPDIR request=target;request.date++;
@@ -493,6 +495,7 @@ static void quiesce(int value)
     int idle=value==4 || value==7, load=value==1 || value==3 || value==6 || value==7;
     pause_active=value==5 || value==6;
     cdb.play_type=idle?0:1;cdb.play_wait=1;buf_fad_start=150;buf_fad_end=160;
+    if(directory){cdb.play_type=PLAYTYPE_DIR;cdb.rdir_state=2;cdb.cdir_pfnum=200;cdb.cdir_drend=1;}
     require_quiescence=1;pause_allow_ack=value!=2 && value!=3;
     int result=menu_step(load?1:0xffff);
     if(value==2 || value==3) {
@@ -505,6 +508,7 @@ static void quiesce(int value)
         pause_worker();
     } else {
         assert(!result && !cdb.play_type && !cdb.pause_request);
+        if(directory)assert(!cdb.rdir_state && !cdb.cdir_pfnum && !cdb.cdir_drend);
         assert(pause_waits==(idle?0:3) && pause_wakes==(idle?0:1) && pause_acks==(idle?0:1));
         assert(!buf_fad_start && !buf_fad_end);
         if(load)assert(cdb.track_num==1 && ss_index==2 && api_reads);

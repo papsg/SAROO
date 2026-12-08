@@ -55,7 +55,7 @@ class DiscSaveSessionTests(MCUSaveTest):
         self.invoke('stop')
 
     def test_explicit_actions_wait_for_ack_and_preserve_pending_saves_on_timeout(self):
-        for value in range(8):
+        for value in range(12):
             with self.subTest(value=value):self.invoke('quiesce',value)
 
     def test_worker_idle_and_request_retirement_protect_new_publication(self):

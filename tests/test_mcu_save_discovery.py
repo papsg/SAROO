@@ -71,6 +71,13 @@ class DiscDiscoveryTests(MCUSaveTest):
             with self.subTest(value=value):
                 self.invoke('folder-io', value)
 
+    def test_selected_folder_scanner_mixed_tagged_capacity(self):
+        for mode, counts in (("folder-count-capacity", (2559,2560)),
+                             ("folder-name-capacity", (520,521))):
+            for count in counts:
+                with self.subTest(mode=mode,count=count):
+                    self.invoke(mode,count)
+
 class GenericUtf8DiscoveryTests(MCUSaveTest):
     fixture = 'discovery'
     generic_formats = True

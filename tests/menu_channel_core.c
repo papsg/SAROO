@@ -58,9 +58,11 @@ static void file_cache_purge(u32 address, u32 size, int mirrored)
 
 #define MENU_CHANNEL_ADDRESS (&menu_channel)
 #define MS2TICK(ms) ((u32)(ms) * 1000u)
+static unsigned retire_boot_at;
 static u32 get_timer(void)
 {
     timer_reads++;
+    if (retire_boot_at && timer_reads == retire_boot_at) { wire_command = 0; auto_complete = 1; }
     timer_ticks += 1000000u;
     return timer_ticks;
 }
@@ -123,6 +125,7 @@ static void reset(unsigned version)
     auto_complete = completions = purges = timer_reads = timer_ticks = 0;
     wire_reads = complete_on_read = complete_once = expire_on_completion = 0;
     wire_limit = UINT32_MAX;
+    retire_boot_at = 0;
     memset(completed_arguments, 0, sizeof completed_arguments);
     menu_channel_init(version);
     startup_version = version;
@@ -336,10 +339,72 @@ static void drain_idle(void)
     puts("PASS idle/foreign timer cost");
 }
 
+/* Adapted from paps-g bc592d82: a queued preview must remain sealed after
+ * another owner faults the channel. */
+static void foreign_fault_queued(void)
+{
+    for (int queued = 0; queued < 2; queued++) {
+        reset(1);
+        assert(command_enter());
+        if (queued) assert(!menu_select_notify(SELECT_ENTER | 7));
+        command_fault();
+        assert(!command_leave());
+        u16 wanted = menu_channel.argument;
+        u8 saved[sizeof request]; memcpy(saved, request, sizeof saved);
+        assert(menu_channel_poll() == -2);
+        assert(menu_select_notify(9) == -2);
+        assert(menu_request(SSCMD_STARTUP, 0) == -2);
+        assert(menu_load_save((const u8 *)"0123456789abcdef") == -2);
+        assert(command_lock == 0x81 && !menu_channel.lock);
+        assert(menu_channel.flags & MENU_FAULT);
+        assert(menu_channel.argument == wanted && !wire_command && !completions);
+        assert(!memcmp(saved, request, sizeof saved));
+    }
+    puts("PASS queued/empty foreign fault");
+}
+
+/* Adapted from paps-g dfa2f1d1: a command inherited across reset must
+ * retire before a new request can claim the shared command workspace. */
+static void inherited_bootstrap(void)
+{
+    const u32 starts[] = {0, UINT32_MAX - 1000000u};
+    for (unsigned wrap = 0; wrap < 2; ++wrap)
+    for (unsigned retire = 2; retire <= 5; retire += 3) {
+        reset(1); wire_command = SSCMD_FILEWR | SSCMD_SAVE_ACK;
+        wire_argument = 0x4321; auto_complete = 0; retire_boot_at = retire;
+        timer_ticks = starts[wrap];
+        u8 before[sizeof request]; memcpy(before, request, sizeof before);
+        assert(!menu_request(SSCMD_LISTDISC, 0));
+        assert(completions == 1 && timer_reads == retire && command_ready);
+        assert(last_command == (SSCMD_LISTDISC | SSCMD_SAVE_ACK));
+        assert(!memcmp(before, request, sizeof before));
+        assert(!wire_command && !command_lock && !menu_channel.lock);
+    }
+    reset(1); wire_command = SSCMD_FILEWR | SSCMD_SAVE_ACK;
+    wire_argument = 0x4321; auto_complete = 0;
+    u8 before[sizeof request]; memcpy(before, request, sizeof before);
+    assert(menu_request(SSCMD_STARTUP, 0) == -3);
+    assert(!completions && wire_command == (SSCMD_FILEWR | SSCMD_SAVE_ACK));
+    assert(wire_argument == 0x4321 && !command_ready && !command_lock && !menu_channel.lock);
+    assert(timer_reads >= 10 && timer_reads <= 12 && !memcmp(before, request, sizeof before));
+    assert(!command_enter() && !command_faulted());
+    timer_reads = 0; retire_boot_at = 2;
+    assert(!menu_request(SSCMD_STARTUP, 0));
+    assert(completions == 1 && command_ready && !wire_command && !command_lock);
+    reset(1); command_lock = 0x80;
+    assert(menu_request(SSCMD_STARTUP, 0) == -16 && !timer_reads && !completions);
+    command_leave();
+    reset(1); command_fault();
+    assert(menu_request(SSCMD_STARTUP, 0) == -2 && !timer_reads && !completions);
+    puts("PASS selected-channel inherited boot drain and retry");
+}
+
 int main(int argc, char **argv)
 {
     assert(argc == 2);
-    if (!strcmp(argv[1], "drain-stalled")) drain_stalled();
+    if (!strcmp(argv[1], "foreign-fault-queued")) foreign_fault_queued();
+    else if (!strcmp(argv[1], "inherited-bootstrap")) inherited_bootstrap();
+    else if (!strcmp(argv[1], "drain-stalled")) drain_stalled();
     else if (!strcmp(argv[1], "drain-completed")) drain_completed();
     else if (!strcmp(argv[1], "drain-idle")) drain_idle();
     else if (!strcmp(argv[1], "startup-retry")) startup_retry();
