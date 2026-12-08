@@ -3,7 +3,7 @@
 #include "cdc_copy.c"
 #undef main
 
-static u16 fifo_rcnt,fifo_input[2048];
+static u16 fifo_rcnt,fifo_input[2048],extended_counter_high;
 static unsigned fifo_pos,fifo_words,fifo_samples;
 static int min_num,require_ack;
 _Alignas(8) static u8 startup_info[0x0e00+100*sizeof(TRACK_INFO)+2048];
@@ -21,12 +21,12 @@ static u16 read_fifo(void)
     if(require_ack)assert(st_status==STIRQ_DAT);
     return fifo_input[fifo_pos++];
 }
-/* FPGA05:11 used-word bits plus full bit11,2048 words. No bus timing model. */
+/* FPGA80: 11 used-word bits, full bit11 and unrelated counter bits 15:12. */
 static u16 fifo_occupancy(void)
 {
     fifo_samples++;
     unsigned available=fifo_words-fifo_pos;
-    assert(available<=2048);return available==2048?0x0800:available;
+    assert(available<=2048);return extended_counter_high|(available==2048?0x0800:available);
 }
 static void fill_fifo(u8 *data,int size) { (void)data;(void)size;assert(0); }
 #include "put.inc"
@@ -315,12 +315,13 @@ static void baseline_payload_control(void)
 }
 int main(int argc,char **argv)
 {
-    assert(argc==2);unsigned test=(unsigned)atoi(argv[1]);assert(test<13);
+    assert(argc==2);unsigned test=(unsigned)atoi(argv[1]);assert(test<14);
     if(test==0)admission();else if(test==1)put_reservation();else if(test==2)put_partial();
     else if(test==3)put_fifo_edges();else if(test==4)put_routes();else if(test==5)put_failure();
     else if(test==6)put_reset();else if(test==7)put_input_theft();
     else if(test==8)defaults_and_write();else if(test==9)noncontiguous();
     else if(test==10)acknowledgment_and_idle();
-    else if(test==11)unrelated_input_and_captured_length();else baseline_payload_control();
+    else if(test==11)unrelated_input_and_captured_length();else if(test==12)baseline_payload_control();
+    else for(unsigned high=0;high<16;high++) { extended_counter_high=(u16)(high<<12);put_fifo_edges(); }
     puts("pass: actual host write admission, reservation, FIFO, count and ownership");return 0;
 }

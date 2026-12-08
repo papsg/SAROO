@@ -70,5 +70,7 @@ class CDPutTests(unittest.TestCase):
     def test_unrelated_inputs_true_output_and_captured_length(self):self.run_case(11)
     def test_baseline_valid_full_payload_control(self):self.run_case(12)
 
+    def test_fpga80_counter_high_nibble_preserves_put_fifo_edges(self):self.run_case(13)
+
 
 if __name__=='__main__':unittest.main()

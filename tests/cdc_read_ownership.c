@@ -2,6 +2,9 @@
 #define CDC_OWNERSHIP_HOOKS
 #define CDC_BOUNDS_MAIN bounds_fixture_main
 #include "cdc_bounds.c"
+static u16 extended_counter_high;
+#undef FIFO_STAT
+#define FIFO_STAT (fifo_status | extended_counter_high)
 static void memcpy32(void *out,const void *in,unsigned bytes) { memcpy(out,in,bytes); }
 #include "ownership.inc"
 
@@ -389,9 +392,34 @@ static void fad_search_output(void)
 #endif
 }
 
+/* FPGA80 reports an unrelated counter in the high status nibble. */
+static void extended_counter_bits(void)
+{
+    const unsigned sizes[]={2048,2336,2340,2352};
+    for(unsigned high=0;high<16;high++) {
+        extended_counter_high=(u16)(high<<12);
+        for(unsigned type=TRANS_DATA;type<=TRANS_DATA_DEL;type++)
+        for(unsigned mode=0;mode<4;mode++) {
+            unsigned size=sizes[mode],prefixes[]={0,1,256,size/2};
+            for(unsigned p=0;p<4;p++) {
+                setup(3,197);cdb.sector_size=size;start_read(type,0,0,3);
+                unsigned produced=fifo_words;
+                fifo_status=(u16)prefixes[p];
+                assert(end_trans()==HIRQ_EHST && result_words()==produced && fifo_words==produced);
+                check_owners();
+            }
+            setup(3,197);cdb.sector_size=size;start_read(type,0,0,3);
+            fifo_status=256;trans_handle();unsigned produced=fifo_words;
+            fifo_status=(u16)(256+size/2);
+            assert(produced==size && end_trans()==HIRQ_EHST && result_words()==produced);
+            check_owners();
+        }
+    }
+    extended_counter_high=0;
+}
 int main(int argc,char **argv)
 {
-    assert(argc==2);unsigned test=(unsigned)atoi(argv[1]);assert(test<19);
+    assert(argc==2);unsigned test=(unsigned)atoi(argv[1]);assert(test<20);
     if(test==0)detached_ranges();else if(test==1)cancellation();else if(test==2)preserved_connections();
     else if(test==3)incoming_append();else if(test==4)freeing_preemptions();else if(test==5)logging_boundary();
     else if(test==6)admission_ranges();else if(test==7)software_resets();else if(test==8)valid_log_controls();
@@ -401,6 +429,7 @@ int main(int argc,char **argv)
     else if(test==14)completion_events();
     else if(test==15 || test==16)reset_partition_outputs(test==16);
     else if(test==17)unrelated_output_reset();
-    else fad_search_output();
+    else if(test==18)fad_search_output();
+    else extended_counter_bits();
     puts("pass: actual read ownership, production counts, release and log boundaries");return 0;
 }

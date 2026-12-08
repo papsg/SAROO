@@ -403,10 +403,12 @@ static void file_reads(void)
         for(unsigned k=0;k<4;k++) {
             setup(1,199);file_pause_hook=NULL;cdb.rdir_state=3;cdb.cdir_pfid=2;cdb.cdir_pfnum=1;
             cdb.fi[2]=(FILE_INFO){.lba=100,.size=sizes[n]};cdb.filter[sel].c_true=255;
+            cdb.play_pos_types=5; /* A previous play used track endpoints. */
             cdb.cr1=offsets[k]>>16;cdb.cr2=offsets[k];cdb.cr3=sel<<8;cdb.cr4=2;
             int ok=offsets[k]<count;assert(read_file()==0);
             if(ok)assert(cdb.play_type==PLAYTYPE_FILE && cdb.fad==250+offsets[k] && cdb.play_fad_end==250+count && cdb.cddev_filter==sel && cdb.filter[sel].c_true==sel);
             else assert(!cdb.play_type && reply[0]==STAT_REJECT<<8);
+            assert(cdb.play_pos_types==(ok?PLAY_RANGE_FILE:5));
             check_owners();
         }
     }

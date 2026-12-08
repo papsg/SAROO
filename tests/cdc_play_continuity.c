@@ -66,7 +66,7 @@ static int disk_reidentify(void) { abort(); }
 static int load_disc(int disc, int start_save) { abort(); }
 static void unload_disc(void) { abort(); }
 #include "service-tray.inc"
-static int handle_diread(void) { abort(); }
+static int handle_diread(void) { return 1; }
 static void advance_file_unit(void) { assert(!cdb.file_unit); }
 static void set_peri_report(void)
 {
@@ -498,11 +498,13 @@ static void seek_handoff(void)
 
 static void eof_handoff(void)
 {
+    /* Adapted from paps-g 39a45215: include delayed directory EOF retirement. */
     for (int stage = 1; stage <= 2; stage++)
-        for (int mode = 0; mode < 3; mode++) {
+        for (int mode = 0; mode < 4; mode++) {
             int retained = mode == 2;
             prepare(250, 0, STAT_PLAY);
             if (mode == 1) cdb.play_type = PLAYTYPE_FILE;
+            if (mode == 3) cdb.play_type = PLAYTYPE_DIR;
             cdb.play_fad_end = 251;
             cdb.index = 4;
             pend_delay = 2000;

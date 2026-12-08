@@ -79,5 +79,7 @@ class CDReadOwnershipTests(unittest.TestCase):
 
     def test_fad_search_disconnects_matching_output_and_preserves_private_sectors(self):self.run_case(18)
 
+    def test_fpga80_counter_high_nibble_preserves_get_and_getdel(self):self.run_case(19)
+
 
 if __name__=='__main__':unittest.main()
