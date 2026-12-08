@@ -12,7 +12,7 @@ import unittest
 
 from test_file_transfer import protocol_definitions
 from test_menu_cdplayer import function
-from tests.menu_source_flags import menu_source_variant
+from menu_source_flags import menu_source_variant
 
 ROOT = Path(__file__).resolve().parents[1]
 

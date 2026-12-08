@@ -10,7 +10,7 @@ import tempfile
 import unittest
 
 from test_menu_cdplayer import ROOT, function
-from tests.menu_source_flags import menu_source_variant
+from menu_source_flags import menu_source_variant
 
 OWNER = os.environ.get('SAROO_MENU_BIN_OWNER') == '1'
 

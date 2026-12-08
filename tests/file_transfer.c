@@ -5,6 +5,7 @@ _Static_assert(sizeof(FSIZE_t) == (FF_FS_EXFAT ? 8 : 4), "FatFs file-offset widt
 #include <assert.h>
 #include <stdarg.h>
 #include <stdint.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -66,6 +67,12 @@ static __attribute__((unused)) void *file_test_pointer(uintptr_t address)
 
 static FILE *disk;
 static FATFS fs;
+/* Match the selected App FatFs configuration in this synthetic-media host. */
+static pthread_mutex_t fs_mutex;
+int ff_mutex_create(int vol) { assert(!vol); return pthread_mutex_init(&fs_mutex,NULL)==0; }
+void ff_mutex_delete(int vol) { assert(!vol); assert(!pthread_mutex_destroy(&fs_mutex)); }
+int ff_mutex_take(int vol) { assert(!vol); return pthread_mutex_lock(&fs_mutex)==0; }
+void ff_mutex_give(int vol) { assert(!vol); assert(!pthread_mutex_unlock(&fs_mutex)); }
 static int fail_disk_writes, disk_failures, fail_disk_reads, disk_read_failures;
 static unsigned opens, seeks, reads, writes, closes;
 static const char *fault;

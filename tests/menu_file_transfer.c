@@ -4,6 +4,7 @@
 #include "mode.h"
 #include <assert.h>
 #include <stdint.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -106,6 +107,12 @@ int read_file_bounded(char *name, int offset, int size, void *buf, u32 capacity)
 
 static FILE *disk;
 static FATFS fs;
+/* The selected App FatFs enables mutex callbacks. Model them for host media. */
+static pthread_mutex_t fs_mutex;
+int ff_mutex_create(int vol) { assert(!vol); return pthread_mutex_init(&fs_mutex,NULL)==0; }
+void ff_mutex_delete(int vol) { assert(!vol); assert(!pthread_mutex_destroy(&fs_mutex)); }
+int ff_mutex_take(int vol) { assert(!vol); return pthread_mutex_lock(&fs_mutex)==0; }
+void ff_mutex_give(int vol) { assert(!vol); assert(!pthread_mutex_unlock(&fs_mutex)); }
 DSTATUS disk_initialize(BYTE drive) { return drive ? STA_NOINIT : 0; }
 DSTATUS disk_status(BYTE drive) { return drive ? STA_NOINIT : 0; }
 DRESULT disk_read(BYTE drive,BYTE *data,LBA_t sector,UINT count)
@@ -233,6 +240,18 @@ int main(int argc,char **argv)
     assert(result==expected && commands==expected_commands && !mcu_cmd);
 #ifdef SAROO_SAVE_GENERATION
     assert(command_lock == (protocol_fault ? 0x81 : test >= 42 ? 0x80 : 0));
+    if(protocol_fault) {
+        /* A malformed completion quarantines the actual file wrapper too.
+         * A later request must leave the retained wire image untouched. */
+        u8 retained[sizeof request];
+        memcpy(retained,(void*)TMPBUFF_ADDR,sizeof retained);
+        unsigned before=commands;
+        uint16_t arg=mcu_arg,cmd=mcu_cmd;
+        assert(read_file_bounded(name,0,1,target,capacity)==-16);
+        assert(commands==before && mcu_arg==arg && mcu_cmd==cmd);
+        assert(!memcmp(retained,(void*)TMPBUFF_ADDR,sizeof retained));
+        assert(command_lock==0x81);
+    }
 #endif
     /* The legacy unused request word is not a new capacity/protocol field. */
     assert(*(u32*)(TMPBUFF_ADDR+0x0c)==0x55555555u);

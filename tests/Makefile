@@ -4,7 +4,7 @@ CFLAGS = -std=c99 -O1 -g -Wall -Wextra -Werror
 SANITIZERS = -fsanitize=address,undefined -fno-omit-frame-pointer
 BUILD_DIR = build
 
-.PHONY: check check-language check-menu-text check-language-catalog check-font check-peripherals check-arabic check-menu-assets check-host-tools check-native-save check-firmware-save check-mcu-save check-save-endian check-web-save check-web-save-browser check-web-save-capacity check-web-cover check-web-cover-browser check-web-cover-capacity clean
+.PHONY: check check-language check-menu-text check-language-catalog check-font check-peripherals check-arabic check-menu-assets check-host-tools check-native-save check-firmware-save check-mcu-save check-save-endian check-web-save check-web-save-browser check-web-save-capacity check-web-save-append check-web-cover check-web-cover-browser check-web-cover-capacity clean
 
 check: check-language check-language-collision check-menu-text check-menu-binary check-language-catalog check-font check-peripherals check-arabic check-host-tools check-native-save check-firmware-save check-mcu-save check-mcu-diskio check-native-cover check-cover-display check-menu-safety check-gif check-mcu-shrink check-file-transfer check-cdc-command-buffer check-audio check-uart check-config check-fatfs check-save-endian check-web-save check-web-cover check-cdgfix
 
@@ -75,6 +75,7 @@ check-file-transfer:
 	$(PYTHON) -B -m unittest discover -s . -p test_file_transfer.py -v
 	$(PYTHON) -B -m unittest discover -s . -p test_menu_word_access.py -v
 	$(PYTHON) -B -m unittest discover -s . -p test_menu_file_transfer.py -v
+	SAROO_TEST_OWNER_TRANSPORT=1 $(PYTHON) -B -m unittest discover -s . -p test_menu_file_transfer.py -v
 	$(PYTHON) -B -m unittest discover -s . -p test_menu_file_ram.py -v
 	$(PYTHON) -B -m unittest discover -s . -p test_menu_file_cache.py -v
 	$(PYTHON) -B -m unittest discover -s . -p test_file_ack.py -v
@@ -189,6 +190,9 @@ check-web-save-browser:
 check-web-save-capacity:
 	$(PYTHON) -B web_save_ui.py --capacity build/web-save-capacity
 	node web_save_app_capacity.cjs build/web-save-capacity/full-saroo.bin build/web-save-app-capacity ../tools/savetool/web/index.html
+
+check-web-save-append:
+	node --test web_save_append.test.mjs
 
 check-arabic:
 	$(PYTHON) -B -m unittest discover -s . -p test_arabic.py -v

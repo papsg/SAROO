@@ -82,6 +82,42 @@ static unsigned shared, accepted[2], rejected[2];
 static pthread_mutex_t start_mutex = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t start_cond = PTHREAD_COND_INITIALIZER;
 static unsigned waiting;
+static unsigned fault_waiting,fault_published;
+
+/* Adapted from paps-g bc592d8: poison an owned lease while both clients
+ * contend, then refuse 40,000 later admissions without changing the request. */
+static void *fault_race(void *unused)
+{
+    (void)unused;
+    assert(!command_enter());
+    __atomic_fetch_add(&fault_waiting,1,__ATOMIC_RELEASE);
+    while(!__atomic_load_n(&fault_published,__ATOMIC_ACQUIRE)) {
+        assert(!command_enter());
+        sched_yield();
+    }
+    for(unsigned i=0;i<20000;i++) {
+        assert(command_faulted());
+        assert(!command_enter());
+    }
+    return NULL;
+}
+
+static void fault_contention(void)
+{
+    command_lock=command_ready=test_command=0;
+    test_arg=0x1234;purge_count=0;
+    assert(command_enter());
+    pthread_t threads[2];
+    for(unsigned i=0;i<2;i++)
+        assert(!pthread_create(&threads[i],NULL,fault_race,NULL));
+    while(__atomic_load_n(&fault_waiting,__ATOMIC_ACQUIRE)!=2)sched_yield();
+    command_fault();
+    assert(!command_leave());
+    __atomic_store_n(&fault_published,1,__ATOMIC_RELEASE);
+    for(unsigned i=0;i<2;i++)assert(!pthread_join(threads[i],NULL));
+    assert(command_lock==0x81 && !test_command && test_arg==0x1234 && !purge_count);
+    puts("PASS fault contention=40000");
+}
 
 static void *race(void *argument)
 {
@@ -120,7 +156,8 @@ static void contention(void)
 int main(int argc, char **argv)
 {
     assert(argc == 2);
-    if (argv[1][0] == 'b') { boot_and_fault(); puts("PASS boot/fault"); }
+    if (argv[1][0] == 'f') fault_contention();
+    else if (argv[1][0] == 'b') { boot_and_fault(); puts("PASS boot/fault"); }
     else if (argv[1][0] == 'r') all_replies();
     else if (argv[1][0] == 'c') contention();
     else abort();

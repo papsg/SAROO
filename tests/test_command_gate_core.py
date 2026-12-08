@@ -50,6 +50,9 @@ class CommandGateCoreTests(unittest.TestCase):
     def test_two_cpu_contention(self):
         self.invoke("contention")
 
+    def test_two_cpu_contention_after_sticky_fault(self):
+        self.invoke("fault-contention")
+
 
 if __name__ == "__main__":
     unittest.main()

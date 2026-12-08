@@ -33,6 +33,11 @@ class MenuFileTransferTests(unittest.TestCase):
         end=raw.index(b'/**********************************************************/',start);words=raw.index(b'u32 BE32(')
         code=raw[words:raw.index(b'/**********************************************************/',words)]+raw[start:end]
         code=host_cache_operations(code)
+        # The file-transfer fixture exercises the selected command gate. The
+        # menu channel is independently covered by test_menu_channel_core.py;
+        # its SH-2 uncached-address mapping is unrelated to these file calls.
+        assert code.count(b'#include "menu_channel.c"')==1
+        code=code.replace(b'#include "menu_channel.c"',b'/* channel tested separately */')
         for mask in (b'0x1fffffff',b'0x0fffffff'):
             code=code.replace(b'(u32)buf & '+mask,b'host_bus_address(buf)')
         code=code.replace(b'file_capacity((u32)buf, 0)',b'file_capacity(host_bus_address(buf), 0)')
@@ -72,7 +77,7 @@ class MenuFileTransferTests(unittest.TestCase):
         (cls.target/'inputs.json').write_text(json.dumps({n:hashlib.sha256(b).hexdigest() for n,b in inputs.items()},indent=2)+'\n')
         flags=['-O2'] if os.environ.get('SAROO_FILE_PROFILE')=='release' else ['-O1','-fsanitize=address,undefined','-fno-omit-frame-pointer']
         cls.binary=cls.target/'menu-file-transfer'
-        args=[*shlex.split(os.environ.get('CC','cc')),'-std=gnu11','-g','-Wall','-Wextra','-Werror',*flags,
+        args=[*shlex.split(os.environ.get('CC','cc')),'-std=gnu11','-g','-Wall','-Wextra','-Werror','-pthread',*flags,
               *getattr(cls,'extra_flags',()),'-I',str(cls.target),'-I',str(fatfs),
               '-I',str(ROOT/'Firm_Saturn'),str(cls.target/c_source),str(fatfs/'ff.c'),
               str(fatfs/'ffunicode.c'),'-o',str(cls.binary)]
