@@ -74,6 +74,11 @@ class MCUPrintkTests(unittest.TestCase):
             with self.subTest(name=name):
                 self.check_case(name, 6)
 
+    def test_integer_bases_signs_widths_and_every_capacity(self):
+        for name in self.executables:
+            with self.subTest(name=name):
+                self.check_case(name, 7)
+
 
 if __name__ == "__main__":
     unittest.main()

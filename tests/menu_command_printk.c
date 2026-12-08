@@ -9,6 +9,13 @@
 static int formatter_owned;
 static char transmitted[128];
 static unsigned output_calls, ordinary_calls, owned_calls;
+static unsigned output_chars;
+static void capture_char(int ch)
+{
+    assert(output_chars<sizeof transmitted-1);
+    transmitted[output_chars++]=(char)ch;
+    transmitted[output_chars]=0;
+}
 
 int stm32_puts(char *text)
 {
@@ -51,6 +58,10 @@ int main(void)
     formatter_owned = 0;
     assert(printk("ordinary") == 9 && !strcmp(transmitted, "ordinary"));
     assert(ordinary_calls == 1 && owned_calls == 2);
+    /* Adapted from paps-g's Saturn formatter callback case. */
+    printk_puts = NULL; printk_putc = capture_char;
+    assert(printk("%s", long_text) == 128 && output_chars == 127);
+    assert(strlen(transmitted) == 127 && output_calls == 5);
     puts("PASS owned menu formatter");
     return 0;
 }

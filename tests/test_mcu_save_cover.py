@@ -42,6 +42,16 @@ class CoverSafetyTests(MCUSaveTest):
     def test_extension_preserves_a_busy_maximum_gif_canvas(self):
         self.run_case(['cover-index-busy', 0])
 
+    def test_complete_small_and_full_catalog_routes(self):
+        for games in (32, 2559):
+            with self.subTest(games=games): self.run_case(['cover-full-route', games])
+
+    def test_fragmented_full_index_and_last_catalog_slot(self):
+        self.run_case(['cover-fragmented-index', 0])
+
+    def test_equal_checksum_still_requires_full_serial_identity(self):
+        self.run_case(['cover-checksum-collision', 0])
+
     def test_invalid_selection_category_and_count_do_not_read_or_index(self):
         for value in range(11):
             with self.subTest(value=value): self.run_case(['cover-index', value])

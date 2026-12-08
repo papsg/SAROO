@@ -12,6 +12,7 @@ _Alignas(8) static struct { u8 before[32],data[0x100000],after[32]; } gfx;
 static unsigned c_reads,c_seeks,c_opens,c_closes,c_ip,c_delays,c_barriers;
 static unsigned c_index_reads,c_index_bytes;
 static int c_fault,c_release,c_version,c_bad_ip;
+static const char *c_gid;
 static FSIZE_t c_fault_start;
 static FIL *c_live;
 static u8 c_busy[0x20000];
@@ -82,6 +83,7 @@ static int get_disc_ip(int index,u8 *out)
     make_ip(out,index,c_version);
     if(c_bad_ip==2)out[0]='X';
     if(c_bad_ip==3)memcpy(out+0x20,"ABCDEFGHIJKL    ",16);
+    if(c_gid){memset(out+0x20,' ',16);memcpy(out+0x20,c_gid,strlen(c_gid));}
     return 0;
 }
 static void osDelay(unsigned ticks)
@@ -191,6 +193,38 @@ static void pack_index(int w,int h,unsigned index_bytes,unsigned records,
 static void pack(int w,int h,int header,int index,int two)
 {
     pack_index(w,h,INDEX_PAGE_BYTES,header+two+1,header,index,two);
+}
+/* Adapted from paps-g babf1f4: exercise the selected full-index reader on
+ * ordinary and genuinely fragmented FAT chains. All records are valid. */
+static void pack_full(unsigned records,unsigned target,int selected,int route,int fragmented)
+{
+    const unsigned table_bytes=FULL_INDEX_RECORDS*INDEX_RECORD_BYTES;
+    const unsigned size=128*128+1024;
+    u8 *table=calloc(1,table_bytes),*data=malloc(size);
+    assert(table && data && records<=FULL_INDEX_RECORDS);
+    for(unsigned i=0;i<records;i++) {
+        u8 *entry=table+i*INDEX_RECORD_BYTES;
+        snprintf((char*)entry,12,"N%05u",i);
+        if(i==target)snprintf((char*)entry,12,"G%04d",selected);
+        if(route && !(i%6) && i/6<(unsigned)total_disc)
+            snprintf((char*)entry,12,"G%04u",i/6);
+        put32(entry+12,ip_sum(0));put32(entry+16,table_bytes);
+        put16(entry+20,128);put16(entry+22,128);
+    }
+    for(unsigned i=0;i<size;i++)data[i]=pixel(i,0);
+    FIL fp;UINT count;
+    assert(!f_open(&fp,"/SAROO/cover.bin",FA_CREATE_ALWAYS|FA_WRITE));
+    if(fragmented) {
+        FIL spacer;
+        assert(!f_open(&spacer,"/SAROO/spacer.bin",FA_CREATE_ALWAYS|FA_WRITE));
+        for(unsigned i=0;i<table_bytes;i+=512) {
+            assert(!f_write(&fp,table+i,512,&count) && count==512);
+            assert(!f_write(&spacer,table,512,&count) && count==512);
+        }
+        assert(!f_close(&spacer));
+    } else assert(!f_write(&fp,table,table_bytes,&count) && count==table_bytes);
+    assert(!f_write(&fp,data,size,&count) && count==size && !f_close(&fp));
+    free(table);free(data);
 }
 static void edit_header(int offset,u32 value,int width)
 {
@@ -505,6 +539,46 @@ static void index_busy_case(void)
     assert(c_reads==3 && c_index_reads==2 && c_barriers==1);
 }
 
+static void index_capacity_case(const char *mode,int value)
+{
+    if(!strcmp(mode,"cover-full-route")) {
+        assert(value==32 || value==2559);
+        total_disc=value;
+        pack_full(FULL_INDEX_RECORDS,FULL_INDEX_RECORDS,0,1,0);
+        ready();
+        for(unsigned pass=0;pass<2;pass++)for(int i=0;i<value;i++) {
+            unsigned reads=c_reads;
+            ack();load_cover(pass?value-i-1:i);
+            if(gfx.data[0])displayed(128,128,0);
+            else assert(pass==1 && i==0 && c_reads==reads && !gfx.data[2]);
+        }
+        ack();load_cover(0x8000);displayed(128,128,0);
+    } else if(!strcmp(mode,"cover-fragmented-index")) {
+        total_disc=2559;
+        pack_full(FULL_INDEX_RECORDS,FULL_INDEX_RECORDS-1,2558,0,1);
+        ready();load_cover(2558);displayed(128,128,0);rendered(128,128,0);
+        assert(c_index_reads==8 && c_index_bytes==FULL_INDEX_RECORDS*INDEX_RECORD_BYTES);
+    } else {
+        assert(!strcmp(mode,"cover-checksum-collision") && value==0);
+        const char *wrong="GHSYT5PASY";
+        c_gid="GFKHN4Y8P6";total_disc=1;
+        pack_full(2,1,0,0,0);
+        for(unsigned i=0;i<12;i++) {
+            edit_header(i,i<strlen(wrong)?wrong[i]:0,1);
+            edit_header(32+i,i<strlen(c_gid)?c_gid[i]:0,1);
+        }
+        unsigned size=128*128+1024,offset=FULL_INDEX_RECORDS*INDEX_RECORD_BYTES+size;
+        edit_header(16,offset,4);
+        u8 *data=malloc(size);assert(data);
+        for(unsigned i=0;i<size;i++)data[i]=pixel(i,1);
+        FIL fp;UINT count;
+        assert(!f_open(&fp,"/SAROO/cover.bin",FA_WRITE));
+        assert(!f_lseek(&fp,offset) && !f_write(&fp,data,size,&count) && count==size);
+        assert(!f_close(&fp));free(data);
+        ready();load_cover(0);displayed(128,128,0);
+    }
+}
+
 int main(int argc,char **argv)
 {
     assert(argc==4);const char *mode=argv[2];int value=atoi(argv[3]);
@@ -525,6 +599,8 @@ int main(int argc,char **argv)
     else if(!strcmp(mode,"cover-index-cache"))index_cache_case();
     else if(!strcmp(mode,"cover-index-retry"))index_retry_case(value);
     else if(!strcmp(mode,"cover-index-busy"))index_busy_case();
+    else if(!strcmp(mode,"cover-full-route") || !strcmp(mode,"cover-fragmented-index") ||
+            !strcmp(mode,"cover-checksum-collision"))index_capacity_case(mode,value);
     else {assert(!strcmp(mode,"cover-busy"));busy_case(value);}
     cover_guards();assert(!fclose(disk));
     printf("%s %d: reads=%u seeks=%u opens=%u closes=%u previews=%u waits=%u "

@@ -32,6 +32,27 @@ static int format(char *out, int capacity, char *fmt, ...)
     return count;
 }
 
+/* Adapted from paps-g c5c8df3: compare every stored prefix, including the
+ * terminator and guard bytes, across signed and unsigned 32-bit formats. */
+static void expect_integer(char *fmt, int value)
+{
+    char expected[256],actual[258];
+    int unsigned_format=strpbrk(fmt,"xXou")!=NULL;
+    int full=unsigned_format ? snprintf(expected,sizeof expected,fmt,(unsigned)value)
+                             : snprintf(expected,sizeof expected,fmt,value);
+    assert(full>=0 && full<(int)sizeof expected);
+    for(int capacity=1;capacity<96;capacity++) {
+        memset(actual,0xa5,sizeof actual);
+        int count=format(actual+1,capacity,fmt,value);
+        int stored=full<capacity-1 ? full : capacity-1;
+        assert(count==stored+1);
+        assert(!memcmp(actual+1,expected,stored));
+        assert(actual[stored+1]==0);
+        assert((unsigned char)actual[0]==0xa5);
+        assert((unsigned char)actual[capacity+1]==0xa5);
+    }
+}
+
 int main(int argc, char **argv)
 {
     assert(argc == 2);
@@ -87,6 +108,16 @@ int main(int argc, char **argv)
         assert(strcmp(out, "      a") == 0);
         free(short_prefix);
         free(wide_prefix);
+    } else if (scenario == 7) {
+        const int values[]={INT_MIN,INT_MIN+1,-12345,-1,0,1,12345,INT_MAX};
+        for(unsigned i=0;i<sizeof values/sizeof values[0];i++)
+            expect_integer("%d",values[i]);
+        char *formats[]={"%d","%10d","%010d","%+010d","%-10d","%+-10d",
+                         "%-010d","% 10d","%64d","A%10dZ","%08x","%10X","%10o","%u"};
+        const int common[]={-1234,-1,0,1,1234,INT_MAX};
+        for(unsigned f=0;f<sizeof formats/sizeof formats[0];f++)
+            for(unsigned i=0;i<sizeof common/sizeof common[0];i++)
+                expect_integer(formats[f],common[i]);
     } else {
         return 2;
     }
