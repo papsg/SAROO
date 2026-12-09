@@ -71,9 +71,9 @@ int gets(char *buf, int len)
 					n = hblen;
 					memcpy(buf, hbuf, hblen);
 					printk("\r" PROMPT "> %s", hbuf);
-					while(hblen<sn){
+					while(n<sn){
 						printk(" ");
-						hblen += 1;
+						sn -= 1;
 					}
 					if(ch==0x43){
 						break;

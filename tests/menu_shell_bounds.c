@@ -83,12 +83,26 @@ static void numbers(void)
     assert(str2hex("0x10 10", args) == 2 && args[0] == 16 && args[1] == 16);
 }
 
+static void history(void)
+{
+    char buf[128];
+    gets_from_stm32 = 0;
+    strcpy(input, "rb 20\n");
+    input_at = 0;
+    assert(shell_gets(buf, sizeof buf) == 5);
+    strcpy(input, "abcdefgh\x1b[A\x1b[A\n");
+    input_at = 0;
+    assert(shell_gets(buf, sizeof buf) == 5);
+    assert(!strcmp(buf, "rb 20"));
+}
+
 int main(int argc, char **argv)
 {
     assert(argc == 2);
     if (!strcmp(argv[1], "serial")) serial();
     else if (!strcmp(argv[1], "shared")) shared_length();
     else if (!strcmp(argv[1], "numbers")) numbers();
+    else if (!strcmp(argv[1], "history")) history();
     else assert(0);
     return 0;
 }

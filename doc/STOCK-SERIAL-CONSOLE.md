@@ -2,7 +2,7 @@
 
 The standard SuperH menu links `sci_shell.c`, `ubr_debug.c`, and `cdblock.c`.
 The manually selected `auth` console command calls `cdblock_check`; ordinary
-game launch uses the separate `jhl_auth_hack` path. This port addresses eight
+game launch uses the separate `jhl_auth_hack` path. This port addresses nine
 missing pieces of the private stock-console work. It adds no runtime probe,
 USB feature, FPGA change, or game-specific integration.
 
@@ -16,6 +16,7 @@ USB feature, FPGA change, or game-specific integration.
 | 1785 | `c04b1474` | `b9d2ab3` | Use an unsigned WTT countdown to avoid signed overflow. |
 | 319 | `63e0e2b4` | `02673ba` | Name the initialization and authentication timeout phases; retain their existing deadlines and return codes. |
 | 1493 | `8c0e3688` | parser follow-up | Parse full 32-bit values without signed overflow and reject malformed operands. |
+| 1532 | `a772cec7` | history follow-up | Keep the saved command length unchanged while erasing the longer typed line on recall. |
 
 Sega [CD Block User's Manual ST-162-062094, sections 4.1–4.3, printed
 pp. 33–40](https://antime.kapsi.fi/sega/files/ST-162-062094.pdf#page=21)
@@ -34,7 +35,8 @@ head: terminal replies continued polling, a refused authentication command
 cleared EFLS, oversized input crossed a 128-byte destination, a fifth numeric
 argument wrote beyond four slots, a missing WTT operand used stale storage,
 an `INT_MIN` WTT count overflowed under UBSan, timeout paths omitted their
-phase text, and the numeric parser overflowed on a valid full-width value.
+phase text, the numeric parser overflowed on a valid full-width value, and
+repeated history recall replaced a five-byte saved command with eight bytes.
 Corrected cases and valid controls pass under ASan/UBSan:
 
 ```sh
@@ -60,6 +62,4 @@ tools/target/debug/firmware-build menu --repo "$PWD" --out tests/build/NEW-MENU-
 The source tests do not establish physical UART, optical-drive timing, or game
 qualification. The private SH-2 comparison reported byte-identical selected
 images for the WTT type change, so no target countdown timing change is claimed.
-The separately recorded stock-console history-editor lead (audit 1532) is not
-included here. The
-outer poll's BUSY-specific deadline bypass also remains a separate issue.
+The outer poll's BUSY-specific deadline bypass remains a separate issue.

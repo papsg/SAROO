@@ -47,6 +47,9 @@ class MenuShellBoundsTests(unittest.TestCase):
     def test_numeric_slot_limit(self):
         self.scenario('numbers')
 
+    def test_history_recall_preserves_saved_length(self):
+        self.scenario('history')
+
 
 if __name__ == '__main__':
     unittest.main()
