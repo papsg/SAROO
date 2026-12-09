@@ -595,7 +595,10 @@ int cdc_auth_device(void)
 		int cdstat = (CR1 >> 8) & 0x0f;
 		if(cdstat>=STATUS_OPEN && cdstat<=STATUS_FATAL && cdstat!=STATUS_RETRY)
 			return -1;
-		if(timer_reached(get_timer(), deadline)) return -3;
+		if(timer_reached(get_timer(), deadline)) {
+			printk("CD authentication TIMEOUT\n");
+			return -3;
+		}
 	}
 
 	retv = cdc_auth_status(&status);
@@ -1059,7 +1062,10 @@ int cdblock_check(void)
 		}
 		if(cdstat==STATUS_PAUSE)
 			break;
-		if(timer_reached(get_timer(), deadline)) return -3;
+		if(timer_reached(get_timer(), deadline)) {
+			printk("CD initialization TIMEOUT\n");
+			return -3;
+		}
 	}
 
 	// 0: no Disc 

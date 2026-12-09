@@ -34,6 +34,7 @@ static u8 cdc_auth_hram[0x400], auth_copy[0x400];
 struct step { unsigned command; int result; CDCMD reply; };
 static struct step steps[100];
 static unsigned step_count, position, go_count, wait_count, print_count;
+static const char *last_print;
 static int auth_go_result;
 static int wait_failures, setup_error_at, setup_error, setup_calls;
 static u32 toc_storage[102], *toc_buf = toc_storage;
@@ -42,6 +43,7 @@ static int toc_result, toc_calls, toc_show_calls, read_test_calls;
 static void reset(void)
 {
     step_count=position=go_count=wait_count=print_count=0;
+    last_print=NULL;
     auth_go_result=0;
     wait_failures=0; setup_error_at=-1; setup_error=0; setup_calls=0;
     toc_result=toc_calls=toc_show_calls=read_test_calls=0;
@@ -99,7 +101,7 @@ static void show_toc(void) { ++toc_show_calls; }
 static void cdc_read_test(void) { ++read_test_calls; }
 static void printk(const char *format, ...)
 {
-    (void)format;
+    last_print=format;
     ++print_count;
 }
 static int auth_go(CDCMD *resp, int delay)
@@ -250,7 +252,8 @@ static void test_device_timeout(int wrap)
     wait_failures = -1;
     expect(0xe000, 0, 0, 0, 0, 0);
     assert(cdc_auth_device() == -3);
-    assert(position == 1 && wait_count == 2 && tick_reads == 3);
+    assert(position == 1 && wait_count == 2 && tick_reads == 3 && print_count == 1);
+    assert(!strcmp(last_print, "CD authentication TIMEOUT\n"));
 
     reset();
     tick_step = MS2TICK(4000);
@@ -298,7 +301,8 @@ static void test_check_timeout(int wrap)
     expect(0, 0, STATUS_SEEK << 8, 0, 0, 0);
     expect(0, 0, STATUS_RETRY << 8, 0, 0, 0);
     assert(cdblock_check() == -3);
-    assert(position == 2 && setup_calls == 4 && tick_reads == 3);
+    assert(position == 2 && setup_calls == 4 && tick_reads == 3 && print_count == 1);
+    assert(!strcmp(last_print, "CD initialization TIMEOUT\n"));
 }
 
 static void test_check_terminal(void)
