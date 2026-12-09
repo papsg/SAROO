@@ -91,6 +91,11 @@ class MenuCDQueryTests(unittest.TestCase):
             with self.subTest(suffix=suffix):
                 self.scenario('check-timeout' + suffix)
 
+    def test_console_busy_status_also_has_outer_deadline(self):
+        for suffix in ('', '-wrap'):
+            with self.subTest(suffix=suffix):
+                self.scenario('check-busy' + suffix)
+
     def test_console_status_poll_stops_on_terminal_states(self):
         self.scenario('check-terminal')
 

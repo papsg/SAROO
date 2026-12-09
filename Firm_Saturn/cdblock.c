@@ -1052,10 +1052,7 @@ int cdblock_check(void)
 		retv = cdc_get_status(&cdstat);
 		if(retv) return retv;
 		cdstat &= 0x0f;
-		// cdc_reset_selector会有比较长的BUSY状态。
-		// cdc_reset_selector has a relatively long BUSY state.
-		if(cdstat==STATUS_BUSY)
-			continue;
+		// cdc_reset_selector can remain BUSY for a while; it still has a deadline.
 		/* ERROR needs another drive command; FATAL needs a hard reset. */
 		if(cdstat>=STATUS_OPEN && cdstat<=STATUS_FATAL && cdstat!=STATUS_RETRY){
 			return -1;

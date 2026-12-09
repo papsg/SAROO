@@ -305,6 +305,18 @@ static void test_check_timeout(int wrap)
     assert(!strcmp(last_print, "CD initialization TIMEOUT\n"));
 }
 
+static void test_check_busy_timeout(int wrap)
+{
+    reset();
+    tick = wrap ? UINT32_MAX - 1 : 0;
+    tick_step = MS2TICK(5000);
+    expect(0, 0, STATUS_BUSY << 8, 0, 0, 0);
+    expect(0, 0, STATUS_BUSY << 8, 0, 0, 0);
+    assert(cdblock_check() == -3);
+    assert(position == 2 && setup_calls == 4 && tick_reads == 3);
+    assert(print_count == 1 && !strcmp(last_print, "CD initialization TIMEOUT\n"));
+}
+
 static void test_check_terminal(void)
 {
     const unsigned terminal[] = {STATUS_OPEN, STATUS_NODISC, STATUS_ERROR, STATUS_FATAL};
@@ -452,6 +464,8 @@ int main(int argc, char **argv)
         test_device_timeout(strstr(argv[1],"-wrap") != NULL);
     else if(!strncmp(argv[1],"check-timeout",13))
         test_check_timeout(strstr(argv[1],"-wrap") != NULL);
+    else if(!strncmp(argv[1],"check-busy",10))
+        test_check_busy_timeout(strstr(argv[1],"-wrap") != NULL);
     else if(!strcmp(argv[1],"check-terminal")) test_check_terminal();
     else if(!strcmp(argv[1],"check-setup")) test_check_setup_errors();
     else if(!strcmp(argv[1],"console-init")) test_console_init();
