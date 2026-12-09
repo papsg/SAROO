@@ -259,25 +259,16 @@ fn new_build_output(repo: &Path, out: &Path) -> Result<PathBuf> {
     Ok(out)
 }
 
-// Reuse the maintained source-to-output checks before staging the checked-in
-// menu assets; the bare Makefile cannot see these authored files in isolation.
-const MENU_ASSET_CHECKS: &[&str] = &[
-    "test_font_coverage.FontCoverageTests.test_original_records_and_independent_additions",
-    "test_font_coverage.FontCoverageTests.test_romanian_comma_below_matches_source_and_renders",
-    "test_font_coverage.FontCoverageTests.test_reproducible_latin_font",
-    "test_font_coverage.FontCoverageTests.test_reproducible_original_converter",
-    "test_arabic.ArabicTests.test_generated_table_and_independent_oracle",
-    "test_arabic.ArabicTests.test_selected_font_rebuild_and_production_glyphs",
-];
-
+// Reuse the same authored-input gate as the direct menu Makefile.
 fn check_menu_assets(repo: &Path, out: &Path) -> Result<String> {
     let log_path = out.join("menu-asset-check.log");
     let log = fs::File::create(&log_path)?;
-    let mut child = Command::new("python3")
-        .args(["-B", "-m", "unittest", "-v"])
-        .args(MENU_ASSET_CHECKS)
+    let mut child = Command::new("make")
+        .arg("-C")
+        .arg(repo.join("tests"))
+        .arg("check-menu-build-assets")
         .env("CARGO_NET_OFFLINE", "true")
-        .current_dir(repo.join("tests"))
+        .current_dir(repo)
         .stdout(Stdio::from(log.try_clone()?))
         .stderr(Stdio::from(log))
         .spawn()?;
@@ -413,9 +404,11 @@ fn build(repo: &Path, out: &Path, button_objects: bool) -> Result<()> {
         "--workdir=/build".into(), "--env=SOURCE_DATE_EPOCH=1765029659".into(), "--entrypoint=make".into(), IMAGE.into(),
         format!("CC={PREFIX}gcc -mb -fstack-usage"), format!("AS={PREFIX}as"), format!("OBJDUMP={PREFIX}objdump"), format!("OBJCOPY={PREFIX}objcopy"),
         "LDFLAGS=-m2 -mb -nostartfiles -nostdlib -T ldscript -Wl,--oformat=elf32-sh,--build-id=none,-Map,ssfirm.map".into(),
+        "SAROO_MENU_ASSETS_VERIFIED=1".into(),
         "LIBS=-lyaul -lgcc".into()];
     let mut receipt = json!({"head": head, "source_sha256": sources, "docker_endpoint": endpoint,
-        "menu_asset_checks": MENU_ASSET_CHECKS, "menu_asset_check_sha256": asset_check_sha256,
+        "menu_asset_gate": "tests/Makefile::check-menu-build-assets",
+        "menu_asset_check_sha256": asset_check_sha256,
         "button_compile_companions_sha256": companions,
         "docker_image": IMAGE, "command_arguments": flags, "success": false,
         "qualification": "Target compile/link and body/font/resource bounds only; no device execution"});

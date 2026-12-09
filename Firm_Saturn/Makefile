@@ -57,13 +57,24 @@ endef
 
 all	: obj BUILD_VER $(EXE)
 
+# The isolated Rust builder checks the authored assets before staging this
+# directory and passes SAROO_MENU_ASSETS_VERIFIED=1 into its offline container.
+SAROO_MENU_ASSETS_VERIFIED ?= 0
+.PHONY: check-menu-assets
+check-menu-assets:
+ifeq ($(SAROO_MENU_ASSETS_VERIFIED),1)
+	@:
+else
+	$(MAKE) -C ../tests check-menu-build-assets
+endif
+
 obj:
 	$(call ECHO_CMD, "MKDIR  ", obj,      mkdir obj)
 
 BUILD_VER:
 	$(call ECHO_CMD, "TOUCH  ", version.c, touch version.c)
 
-$(EXE)	: $(OBJ)
+$(EXE)	: $(OBJ) | check-menu-assets
 	$(call ECHO_CMD, "LD     ", $@,       $(CC) $(LDFLAGS) $(OBJ) $(LIBS) -o $(EXE))
 	$(call ECHO_CMD, "OBJDUMP", dump.txt, $(OBJDUMP) -xd $(EXE) > dump.txt)
 	$(call ECHO_CMD, "OBJCOPY", tmp.bin,  $(OBJCOPY) -O binary $(EXE) tmp.bin)

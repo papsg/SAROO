@@ -141,8 +141,10 @@ must be a new directory inside that repository's `tests/build`. Existing results
 are refused. Before staging, the tool runs six offline source-to-output checks
 for CJK, Romanian, Latin and Arabic menu assets. It keeps their log in the
 output directory and refuses a build on any failure. This admission uses
-Python, a native C compiler and the offline Rust `menu-assets` build. The bare
-`Firm_Saturn/Makefile` remains a low-level compile path without this admission.
+Python, a native C compiler and the offline Rust `menu-assets` build. Direct
+`make -C Firm_Saturn` uses the same check via `tests/Makefile`. The isolated
+builder passes the check result into its staged Makefile; the bypass variable
+is intended only for that already checked stage.
 The tool then copies bounded public menu inputs without changing their
 bytes, records source SHA-256 identities, disables container networking and
 admits only a local Unix-socket Docker endpoint. Builds have a five-minute

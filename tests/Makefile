@@ -4,7 +4,7 @@ CFLAGS = -std=c99 -O1 -g -Wall -Wextra -Werror
 SANITIZERS = -fsanitize=address,undefined -fno-omit-frame-pointer
 BUILD_DIR = build
 
-.PHONY: check check-language check-menu-text check-language-catalog check-font check-peripherals check-arabic check-menu-assets check-host-tools check-native-save check-firmware-save check-mcu-save check-save-endian check-web-save check-web-save-browser check-web-save-capacity check-web-save-append check-web-cover check-web-cover-browser check-web-cover-capacity clean
+.PHONY: check check-language check-menu-text check-language-catalog check-font check-peripherals check-arabic check-menu-assets check-menu-build-assets check-host-tools check-native-save check-firmware-save check-mcu-save check-save-endian check-web-save check-web-save-browser check-web-save-capacity check-web-save-append check-web-cover check-web-cover-browser check-web-cover-capacity clean
 
 check: check-language check-language-collision check-menu-text check-menu-binary check-language-catalog check-font check-peripherals check-arabic check-host-tools check-native-save check-firmware-save check-mcu-save check-mcu-diskio check-native-cover check-cover-display check-menu-safety check-gif check-mcu-shrink check-file-transfer check-cdc-command-buffer check-audio check-uart check-config check-fatfs check-save-endian check-web-save check-web-cover check-cdgfix
 
@@ -199,6 +199,16 @@ check-web-save-append:
 
 check-arabic:
 	$(PYTHON) -B -m unittest discover -s . -p test_arabic.py -v
+
+# Source-to-output admission for both direct and isolated menu builds.
+check-menu-build-assets:
+	CARGO_NET_OFFLINE=true $(PYTHON) -B -m unittest -v \
+		test_font_coverage.FontCoverageTests.test_original_records_and_independent_additions \
+		test_font_coverage.FontCoverageTests.test_romanian_comma_below_matches_source_and_renders \
+		test_font_coverage.FontCoverageTests.test_reproducible_latin_font \
+		test_font_coverage.FontCoverageTests.test_reproducible_original_converter \
+		test_arabic.ArabicTests.test_generated_table_and_independent_oracle \
+		test_arabic.ArabicTests.test_selected_font_rebuild_and_production_glyphs
 
 check-menu-assets: check-host-tools
 
