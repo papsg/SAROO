@@ -218,7 +218,7 @@ void debug_shell(void *ctx)
 		}else{
 			argc = 0;
 		}
-		if(argc<0){ printk("Too many arguments\n"); continue; }
+		if(argc<0){ printk("Invalid or too many arguments\n"); continue; }
 
 		CMD_START
 		CMD(rb){ NEED(1); printk("%08x: %02x\n", arg[0], *(u8*)arg[0]);  }

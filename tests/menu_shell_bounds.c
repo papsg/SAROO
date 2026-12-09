@@ -4,6 +4,7 @@
 #include <string.h>
 
 typedef uint8_t u8;
+typedef uint32_t u32;
 static u8 shared[512];
 static char input[512];
 static unsigned input_at;
@@ -65,6 +66,21 @@ static void numbers(void)
     assert(args[4] == 0x12345678);
     assert(str2hex("1 2 3 4 5", args) == -1);
     assert(args[4] == 0x12345678);
+
+    /* Numeric slots carry raw 32-bit addresses and values. */
+    unsigned value;
+    assert(str2hex("0x80000000", args) == 1);
+    memcpy(&value, args, sizeof value);
+    assert(value == 0x80000000u);
+    assert(str2hex("ffffffff", args) == 1);
+    memcpy(&value, args, sizeof value);
+    assert(value == 0xffffffffu);
+    assert(str2hex("0x10", args) == 1 && args[0] == 16);
+    assert(str2hex("0x", args) == -1);
+    assert(str2hex("100000000", args) == -1);
+    assert(str2hex("1z", args) == -1);
+    assert(str2hex("  2  ", args) == 1 && args[0] == 2);
+    assert(str2hex("0x10 10", args) == 2 && args[0] == 16 && args[1] == 16);
 }
 
 int main(int argc, char **argv)

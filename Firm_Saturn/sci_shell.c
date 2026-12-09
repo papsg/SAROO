@@ -118,38 +118,35 @@ static int arg_base = 16;
 
 int str2hex(char *str, int *hex)
 {
-	int n, p, ch, base;
-
-	base = arg_base;
-	n = 0;
-	p = 0;
-	hex[0] = 0;
+	int n = 0;
+	if(arg_base != 10 && arg_base != 16) return -1;
 	while(1){
-		ch = *str++;
-		if(ch==' '){
-			if(p){
-				n++;
-				if(n<4) hex[n] = 0;
-				p = 0;
-			}
-			continue;
-		}else if((ch=='0' && *str=='x')){
-			str += 1;
+		int base = arg_base, digits = 0, ch;
+		u32 value = 0;
+		while(*str == ' ') str++;
+		if(!*str) return n;
+		if(n >= 4) return -1;
+		if(str[0] == '0' && str[1] == 'x'){
+			str += 2;
 			base = 16;
-		}else if((ch>='0' && ch<='9')){
-			ch -= '0';
-		}else if((base==16 && ch>='a' && ch<='f')){
-			ch = ch-'a'+10;
-		}else if((base==16 && ch>='A' && ch<='F')){
-			ch = ch-'A'+10;
-		}else{
-			if(p)
-				n++;
-			return n;
 		}
-		if(n>=4) return -1;
-		hex[n] = hex[n]*base + ch;
-		p++;
+		/* Reject overflow before multiplying in either supported base. */
+		u32 cutoff = base == 16 ? 0x0fffffffu : 429496729u;
+		int last = base == 16 ? 15 : 5;
+		while((ch = (u8)*str) && ch != ' '){
+			if(ch >= '0' && ch <= '9') ch -= '0';
+			else if(base == 16 && ch >= 'a' && ch <= 'f') ch = ch - 'a' + 10;
+			else if(base == 16 && ch >= 'A' && ch <= 'F') ch = ch - 'A' + 10;
+			else return -1;
+			if(value > cutoff || (value == cutoff && ch > last)) return -1;
+			value = value * (u32)base + (u32)ch;
+			digits = 1;
+			str++;
+		}
+		if(!digits) return -1;
+		/* The signed slots carry raw 32-bit address/value bits. */
+		memcpy(hex + n, &value, sizeof value);
+		n++;
 	}
 }
 
@@ -275,7 +272,7 @@ void sci_shell(void)
 		}else{
 			argc = 0;
 		}
-		if(argc<0){ printk("Too many arguments\n"); continue; }
+		if(argc<0){ printk("Invalid or too many arguments\n"); continue; }
 
 		CMD_START
 		CMD(base16) { arg_base = 16; }
