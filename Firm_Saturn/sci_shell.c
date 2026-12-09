@@ -331,7 +331,7 @@ void sci_shell(void)
 		CMD(wtt) { NEED(1);
 			// 测试延时计数. 大概9000000是1秒.
 			// Historical approximate loop count; this is not a calibrated timer.
-			int cnt = arg[0];
+			u32 cnt = (u32)arg[0];
 			u32 start = get_timer();
 			while(cnt){
 				cnt -= 1;

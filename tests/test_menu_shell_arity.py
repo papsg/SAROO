@@ -74,6 +74,12 @@ class MenuShellArityTests(unittest.TestCase):
                                 env={**os.environ, 'UBSAN_OPTIONS': 'halt_on_error=1'})
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
+    def test_full_width_count_avoids_signed_overflow(self):
+        result = subprocess.run([str(self.binary), 'high'], capture_output=True,
+                                timeout=10,
+                                env={**os.environ, 'UBSAN_OPTIONS': 'halt_on_error=1'})
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
 
 if __name__ == '__main__':
     unittest.main()
