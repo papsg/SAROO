@@ -256,6 +256,7 @@ void mem_dump(char *str, void *vaddr, int size)
 
 #define CMD_START if(0){}
 #define CMD(x) else if(strcmp(cmd, #x)==0)
+#define NEED(n) if(argc<(n)){ printk("Missing arguments\n"); continue; }
 
 
 void sci_shell(void)
@@ -279,17 +280,17 @@ void sci_shell(void)
 		CMD_START
 		CMD(base16) { arg_base = 16; }
 		CMD(base10) { arg_base = 10; }
-		CMD(rb){ printk("%08x: %02x\n", arg[0], *(u8*)arg[0]);  }
-		CMD(rw){ printk("%08x: %04x\n", arg[0], *(u16*)arg[0]); }
-		CMD(rd){ printk("%08x: %08x\n", arg[0], *(u32*)arg[0]); }
-		CMD(wb){ printk("%08x= %02x\n", arg[0], (u8)arg[1]);  *(u8*)arg[0]  = arg[1]; }
-		CMD(ww){ printk("%08x= %04x\n", arg[0], (u16)arg[1]); *(u16*)arg[0] = arg[1]; }
-		CMD(wd){ printk("%08x= %08x\n", arg[0], (u32)arg[1]); *(u32*)arg[0] = arg[1]; }
+		CMD(rb){ NEED(1); printk("%08x: %02x\n", arg[0], *(u8*)arg[0]);  }
+		CMD(rw){ NEED(1); printk("%08x: %04x\n", arg[0], *(u16*)arg[0]); }
+		CMD(rd){ NEED(1); printk("%08x: %08x\n", arg[0], *(u32*)arg[0]); }
+		CMD(wb){ NEED(2); printk("%08x= %02x\n", arg[0], (u8)arg[1]);  *(u8*)arg[0]  = arg[1]; }
+		CMD(ww){ NEED(2); printk("%08x= %04x\n", arg[0], (u16)arg[1]); *(u16*)arg[0] = arg[1]; }
+		CMD(wd){ NEED(2); printk("%08x= %08x\n", arg[0], (u32)arg[1]); *(u32*)arg[0] = arg[1]; }
 		CMD(db){ dump(argc, arg, 1); }
 		CMD(dw){ dump(argc, arg, 2); }
 		CMD(dd){ dump(argc, arg, 4); }
 		CMD(d) { dump(argc, arg, 0); }
-		CMD(go){ void (*go)(void) = (void(*)(void))arg[0]; go(); }
+		CMD(go){ NEED(1); void (*go)(void) = (void(*)(void))arg[0]; go(); }
 
 		CMD(t) {
 			void cd_cmd(void);
@@ -327,7 +328,7 @@ void sci_shell(void)
 			gets_from_stm32 = 0;
 		}
 
-		CMD(wtt) {
+		CMD(wtt) { NEED(1);
 			// 测试延时计数. 大概9000000是1秒.
 			// Historical approximate loop count; this is not a calibrated timer.
 			int cnt = arg[0];
@@ -386,7 +387,7 @@ void sci_shell(void)
 			int retv = cdblock_check();
 			printk("cdblock_check: %d\n", retv);
 		}
-		CMD(jhl){
+		CMD(jhl){ NEED(1);
 			jhl_auth_hack(arg[0]);
 		}
 		CMD(s) {
@@ -404,7 +405,7 @@ void sci_shell(void)
 			while(SS_CMD);
 #endif
 		}
-		CMD(loadb){
+		CMD(loadb){ NEED(1);
 			int run_binary(int index, int run);
 			run_binary(arg[0], 0);
 		}

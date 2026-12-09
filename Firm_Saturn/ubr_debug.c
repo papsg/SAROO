@@ -200,6 +200,7 @@ void install_ubr_isr(void)
 
 #define CMD_START if(0){}
 #define CMD(x) else if(strcmp(cmd, #x)==0)
+#define NEED(n) if(argc<(n)){ printk("Missing arguments\n"); continue; }
 
 void debug_shell(void *ctx)
 {
@@ -220,20 +221,20 @@ void debug_shell(void *ctx)
 		if(argc<0){ printk("Too many arguments\n"); continue; }
 
 		CMD_START
-		CMD(rb){ printk("%08x: %02x\n", arg[0], *(u8*)arg[0]);  }
-		CMD(rw){ printk("%08x: %04x\n", arg[0], *(u16*)arg[0]); }
-		CMD(rd){ printk("%08x: %08x\n", arg[0], *(u32*)arg[0]); }
-		CMD(wb){ printk("%08x= %02x\n", arg[0], (u8)arg[1]);  *(u8*)arg[0]  = arg[1]; }
-		CMD(ww){ printk("%08x= %04x\n", arg[0], (u16)arg[1]); *(u16*)arg[0] = arg[1]; }
-		CMD(wd){ printk("%08x= %08x\n", arg[0], (u32)arg[1]); *(u32*)arg[0] = arg[1]; }
+		CMD(rb){ NEED(1); printk("%08x: %02x\n", arg[0], *(u8*)arg[0]);  }
+		CMD(rw){ NEED(1); printk("%08x: %04x\n", arg[0], *(u16*)arg[0]); }
+		CMD(rd){ NEED(1); printk("%08x: %08x\n", arg[0], *(u32*)arg[0]); }
+		CMD(wb){ NEED(2); printk("%08x= %02x\n", arg[0], (u8)arg[1]);  *(u8*)arg[0]  = arg[1]; }
+		CMD(ww){ NEED(2); printk("%08x= %04x\n", arg[0], (u16)arg[1]); *(u16*)arg[0] = arg[1]; }
+		CMD(wd){ NEED(2); printk("%08x= %08x\n", arg[0], (u32)arg[1]); *(u32*)arg[0] = arg[1]; }
 		CMD(db){ dump(argc, arg, 1); }
 		CMD(dw){ dump(argc, arg, 2); }
 		CMD(dd){ dump(argc, arg, 4); }
 		CMD(d) { dump(argc, arg, 0); }
-		CMD(go){ void (*go)(void) = (void(*)(void))arg[0]; go(); }
+		CMD(go){ NEED(1); void (*go)(void) = (void(*)(void))arg[0]; go(); }
 
-		CMD(r0){ reg->r0 = arg[0];}
-		CMD(r6){ reg->r6 = arg[0];}
+		CMD(r0){ NEED(1); reg->r0 = arg[0];}
+		CMD(r6){ NEED(1); reg->r6 = arg[0];}
 
 		CMD(b ){
 			u32 addr = 0, mask = 0;
