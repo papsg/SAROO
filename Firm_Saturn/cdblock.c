@@ -591,6 +591,10 @@ int cdc_auth_device(void)
 	while(1){
 		if(!wait_hirq(HIRQ_EFLS))
 			break;
+		/* A slow operation may continue; terminal states cannot complete it. */
+		int cdstat = (CR1 >> 8) & 0x0f;
+		if(cdstat>=STATUS_OPEN && cdstat<=STATUS_FATAL && cdstat!=STATUS_RETRY)
+			return -1;
 		if(timer_reached(get_timer(), deadline)) return -3;
 	}
 

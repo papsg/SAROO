@@ -78,6 +78,9 @@ class MenuCDQueryTests(unittest.TestCase):
     def test_device_authentication_propagates_errors(self):
         self.scenario('device')
 
+    def test_device_authentication_stops_on_terminal_status(self):
+        self.scenario('device-terminal')
+
     def test_console_authentication_has_outer_deadline(self):
         for suffix in ('', '-wrap'):
             with self.subTest(suffix=suffix):

@@ -256,6 +256,35 @@ static void test_device_timeout(int wrap)
     assert(position == 2 && wait_count == 2);
 }
 
+static void test_device_terminal(void)
+{
+    const unsigned terminal[] = {STATUS_OPEN, STATUS_NODISC, STATUS_ERROR, STATUS_FATAL};
+    for (unsigned i = 0; i < sizeof terminal / sizeof *terminal; ++i) {
+        reset();
+        raw_status = terminal[i] << 8;
+        wait_failures = -1;
+        tick_step = MS2TICK(5000);
+        expect(0xe000, 0, 0, 0, 0, 0);
+        assert(cdc_auth_device() == -1);
+        assert(position == 1 && wait_count == 1 && raw_reads == 1);
+    }
+
+    reset();
+    raw_status = STATUS_RETRY << 8;
+    wait_failures = 1;
+    expect(0xe000, 0, 0, 0, 0, 0);
+    expect(0xe100, 0, 0, 4, 0, 0);
+    assert(cdc_auth_device() == 4);
+    assert(wait_count == 2 && raw_reads == 1);
+
+    reset();
+    raw_status = STATUS_ERROR << 8;
+    expect(0xe000, 0, 0, 0, 0, 0);
+    expect(0xe100, 0, 0, 4, 0, 0);
+    assert(cdc_auth_device() == 4);
+    assert(wait_count == 1 && raw_reads == 0);
+}
+
 static void test_check_timeout(int wrap)
 {
     reset();
@@ -409,6 +438,7 @@ int main(int argc, char **argv)
     else if(!strcmp(argv[1],"auth")) test_auth();
     else if(!strcmp(argv[1],"restore")) test_restore();
     else if(!strcmp(argv[1],"device")) test_device();
+    else if(!strcmp(argv[1],"device-terminal")) test_device_terminal();
     else if(!strncmp(argv[1],"device-timeout",14))
         test_device_timeout(strstr(argv[1],"-wrap") != NULL);
     else if(!strncmp(argv[1],"check-timeout",13))
