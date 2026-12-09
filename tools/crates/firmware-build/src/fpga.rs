@@ -39,6 +39,33 @@ fn fatal_log_marker(text: &str) -> bool {
     FATAL_LOG_MARKERS.iter().any(|marker| text.contains(marker))
 }
 
+fn java_crash_log(root: &Path) -> Result<bool> {
+    let mut pending = vec![(root.to_path_buf(), 0u32)];
+    let mut entries = 0usize;
+    while let Some((directory, depth)) = pending.pop() {
+        if depth > 32 {
+            return fail("FPGA output nesting exceeds 32 levels");
+        }
+        for entry in fs::read_dir(directory)? {
+            let entry = entry?;
+            entries += 1;
+            if entries > 100_000 {
+                return fail("FPGA output exceeds file-count bound");
+            }
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            if name.starts_with("hs_err_pid") && name.ends_with(".log") {
+                return Ok(true);
+            }
+            // Do not follow a compiler-created symlink outside the stage.
+            if entry.file_type()?.is_dir() {
+                pending.push((entry.path(), depth + 1));
+            }
+        }
+    }
+    Ok(false)
+}
+
 fn run(cmd: &mut Command, log: &Path, seconds: u64) -> Result<bool> {
     let file = fs::File::create(log)?;
     let mut child = cmd
@@ -412,14 +439,8 @@ pub fn build(repo: &Path, output: &Path, quartus: &Path) -> Result<()> {
         let bytes = fs::read(&path)?;
         artifacts.insert(*name, json!({"bytes":bytes.len(),"sha256":sha(&bytes)}));
     }
-    for entry in fs::read_dir(&staged)? {
-        if entry?
-            .file_name()
-            .to_string_lossy()
-            .starts_with("hs_err_pid")
-        {
-            return fail("Java helper crashed; inspect preserved log");
-        }
+    if java_crash_log(&staged)? {
+        return fail("Java helper crashed; inspect preserved log");
     }
     for tool in [
         "quartus_map",
@@ -464,6 +485,27 @@ pub fn build(repo: &Path, output: &Path, quartus: &Path) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn nested_java_crash_log_blocks_staged_fpga_output() {
+        let root = std::env::temp_dir().join(format!(
+            "saroo-fpga-java-log-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(root.join("output_files/worker")).unwrap();
+        fs::write(root.join("output_files/worker/healthy.log"), b"ok").unwrap();
+        assert!(!java_crash_log(&root).unwrap());
+        let crash = root.join("output_files/worker/hs_err_pid123.log");
+        fs::write(&crash, b"Java crash").unwrap();
+        assert!(java_crash_log(&root).unwrap());
+        fs::remove_file(&crash).unwrap();
+        fs::write(root.join("hs_err_pid456.log"), b"Java crash").unwrap();
+        assert!(java_crash_log(&root).unwrap());
+        fs::remove_dir_all(root).unwrap();
+    }
     #[test]
     fn timing_results_preserve_negative_slack_and_reject_missing_or_nonfinite() {
         let rows = timing("Type  : Setup\nSlack : -0.125\n  Type : Hold\n Slack : 0.5\n").unwrap();
