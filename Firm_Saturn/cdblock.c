@@ -1049,7 +1049,8 @@ int cdblock_check(void)
 		// cdc_reset_selector has a relatively long BUSY state.
 		if(cdstat==STATUS_BUSY)
 			continue;
-		if(cdstat==STATUS_OPEN || cdstat==STATUS_NODISC){
+		/* ERROR needs another drive command; FATAL needs a hard reset. */
+		if(cdstat>=STATUS_OPEN && cdstat<=STATUS_FATAL && cdstat!=STATUS_RETRY){
 			return -1;
 		}
 		if(cdstat==STATUS_PAUSE)

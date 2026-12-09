@@ -88,6 +88,9 @@ class MenuCDQueryTests(unittest.TestCase):
             with self.subTest(suffix=suffix):
                 self.scenario('check-timeout' + suffix)
 
+    def test_console_status_poll_stops_on_terminal_states(self):
+        self.scenario('check-terminal')
+
     def test_console_setup_stops_at_first_error(self):
         self.scenario('check-setup')
 

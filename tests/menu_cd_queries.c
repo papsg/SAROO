@@ -267,6 +267,25 @@ static void test_check_timeout(int wrap)
     assert(position == 2 && setup_calls == 4 && tick_reads == 3);
 }
 
+static void test_check_terminal(void)
+{
+    const unsigned terminal[] = {STATUS_OPEN, STATUS_NODISC, STATUS_ERROR, STATUS_FATAL};
+    for (unsigned i = 0; i < sizeof terminal / sizeof *terminal; ++i) {
+        reset();
+        expect(0, 0, terminal[i] << 8, 0, 0, 0);
+        assert(cdblock_check() == -1);
+        assert(position == 1 && setup_calls == 4 && !wait_count);
+    }
+
+    reset();
+    expect(0, 0, STATUS_RETRY << 8, 0, 0, 0);
+    expect(0, 0, STATUS_PAUSE << 8, 0, 0, 0);
+    expect(0xe000, 0, 0, 0, 0, 0);
+    expect(0xe100, 0, 0, 4, 0, 0);
+    assert(cdblock_check() == 4);
+    assert(position == step_count && setup_calls == 4);
+}
+
 static void test_check_setup_errors(void)
 {
     for (int stage = 0; stage < 4; ++stage) {
@@ -394,6 +413,7 @@ int main(int argc, char **argv)
         test_device_timeout(strstr(argv[1],"-wrap") != NULL);
     else if(!strncmp(argv[1],"check-timeout",13))
         test_check_timeout(strstr(argv[1],"-wrap") != NULL);
+    else if(!strcmp(argv[1],"check-terminal")) test_check_terminal();
     else if(!strcmp(argv[1],"check-setup")) test_check_setup_errors();
     else if(!strcmp(argv[1],"console-init")) test_console_init();
     else if(!strcmp(argv[1],"terminal-auth")) test_terminal_auth();
