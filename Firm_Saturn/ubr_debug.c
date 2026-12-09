@@ -204,11 +204,11 @@ void install_ubr_isr(void)
 void debug_shell(void *ctx)
 {
 	char cmd[128];
-	u32 argc, arg[4];
+	int argc, arg[4];
 	REGS *reg = (REGS*)ctx;
 
 	while(1){
-		gets(cmd, 128);
+		if(gets(cmd, sizeof cmd)<0) continue;
 		char *sp = strchr(cmd, ' ');
 		if(sp){
 			*sp = 0;
@@ -217,6 +217,7 @@ void debug_shell(void *ctx)
 		}else{
 			argc = 0;
 		}
+		if(argc<0){ printk("Too many arguments\n"); continue; }
 
 		CMD_START
 		CMD(rb){ printk("%08x: %02x\n", arg[0], *(u8*)arg[0]);  }

@@ -16,7 +16,10 @@ static int hblen = 0;
 
 int gets(char *buf, int len)
 {
-	int n, ch, esc;
+	int n, ch, esc, overflow;
+
+	if(len<=0) return -1;
+	if(len>(int)sizeof hbuf) len = sizeof hbuf;
 
 	if(gets_from_stm32){
 		while(1){
@@ -25,14 +28,21 @@ int gets(char *buf, int len)
 				break;
 		}
 
-		strcpy(buf, (u8*)(TMPBUFF_ADDR+0x10));
+		/* Shared length is neither a destination bound nor a NUL guarantee. */
+		if(n>=len){
+			*(volatile u8*)TMPBUFF_ADDR = 0;
+			return -1;
+		}
+		memcpy(buf, (u8*)(TMPBUFF_ADDR+0x10), n);
 		buf[n] = 0;
+		*(volatile u8*)TMPBUFF_ADDR = 0;
 		return n;
 	}
 
 	printk(PROMPT "> ");
 	n = 0;
 	esc = 0;
+	overflow = 0;
 	while(1){
 		while((ch=sci_getc(1000))<0);
 		if(ch==0x0d || ch==0x0a){
@@ -56,7 +66,7 @@ int gets(char *buf, int len)
 			esc = 0;
 			if(ch==0x41 || ch==0x43){
 				// UP:0x41  RIGHT:0x43
-				if(hblen){
+				if(hblen && hblen<len){
 					int sn = n;
 					n = hblen;
 					memcpy(buf, hbuf, hblen);
@@ -78,14 +88,18 @@ int gets(char *buf, int len)
 				printk("\b \b");
 			}
 		}else if(ch>=0x20){
-			printk("%c", ch);
-			buf[n] = ch;
-			n++;
-			if(n==len)
-				break;
+			if(n<len-1){
+				printk("%c", ch);
+				buf[n++] = ch;
+			}else overflow = 1;
 		}else{
 			printk("{%02x}", ch);
 		}
+	}
+	if(overflow){
+		printk("\r\n");
+		buf[0] = 0;
+		return -1;
 	}
 
 	if(n){
@@ -115,7 +129,7 @@ int str2hex(char *str, int *hex)
 		if(ch==' '){
 			if(p){
 				n++;
-				hex[n] = 0;
+				if(n<4) hex[n] = 0;
 				p = 0;
 			}
 			continue;
@@ -133,6 +147,7 @@ int str2hex(char *str, int *hex)
 				n++;
 			return n;
 		}
+		if(n>=4) return -1;
 		hex[n] = hex[n]*base + ch;
 		p++;
 	}
@@ -246,11 +261,11 @@ void mem_dump(char *str, void *vaddr, int size)
 void sci_shell(void)
 {
 	char cmd[128];
-	u32 argc, arg[4];
+	int argc, arg[4];
 
 
 	while(1){
-		gets(cmd, 128);
+		if(gets(cmd, sizeof cmd)<0) continue;
 		char *sp = strchr(cmd, ' ');
 		if(sp){
 			*sp = 0;
@@ -259,6 +274,7 @@ void sci_shell(void)
 		}else{
 			argc = 0;
 		}
+		if(argc<0){ printk("Too many arguments\n"); continue; }
 
 		CMD_START
 		CMD(base16) { arg_base = 16; }
