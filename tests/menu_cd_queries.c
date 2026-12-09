@@ -69,7 +69,12 @@ static int cdc_cmd(int wait, CDCMD *cmd, CDCMD *resp, char *name)
     return step->result;
 }
 
-static void clear_hirq(int mask) { (void)mask; }
+static int cdc_reply(int clear, int wait, CDCMD *cmd, CDCMD *resp, char *name)
+{
+    assert(clear == HIRQ_EFLS && !wait);
+    return cdc_cmd(wait, cmd, resp, name);
+}
+
 static int wait_hirq(int mask)
 {
     assert(mask==HIRQ_EFLS);

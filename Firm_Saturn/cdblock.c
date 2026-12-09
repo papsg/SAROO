@@ -584,8 +584,8 @@ int cdc_auth_device(void)
 	cmd.cr3 = 0x0000;
 	cmd.cr4 = 0x0000;
 
-	clear_hirq(HIRQ_EFLS);
-	retv = cdc_cmd(0, &cmd, &resp, "cdc_auth_device");
+	/* A previous command still owns EFLS until CMOK admits this one. */
+	retv = cdc_reply(HIRQ_EFLS, 0, &cmd, &resp, "cdc_auth_device");
 	if(retv) return retv;
 	u32 deadline = get_timer() + CDC_PROGRESS_TIMEOUT;
 	while(1){
