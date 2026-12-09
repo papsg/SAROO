@@ -1002,12 +1002,22 @@ static int cdblock_power(int cmd)
         }
 
         now = get_timer();
-        if (timer_reached(now, deadline)) return -3;
+        if (timer_reached(now, deadline)) {
+            printk("SMPC admission TIMEOUT cmd=%02x\n", cmd);
+            return -3;
+        }
     }
     while (SF & 1) {
-        if (timer_reached(get_timer(), deadline)) return -3;
+        if (timer_reached(get_timer(), deadline)) {
+            printk("SMPC completion TIMEOUT cmd=%02x\n", cmd);
+            return -3;
+        }
     }
-    if (OREG31 != cmd) return -1;
+    int acknowledged = OREG31;
+    if (acknowledged != cmd) {
+        printk("SMPC completion mismatch: %02x != %02x\n", acknowledged, cmd);
+        return -1;
+    }
 
     if (cmd == CDOFF) SS_CTRL = SAROO_EN | CS0_RAM4M;
     printk("    done. SS=%02x\n", SR);
@@ -1026,7 +1036,10 @@ int cdblock_on(int wait)
         (void)CR3;
         (void)CR4;
         if (status) return 0;
-        if (timer_reached(get_timer(), deadline)) return -3;
+        if (timer_reached(get_timer(), deadline)) {
+            printk("CD ready TIMEOUT\n");
+            return -3;
+        }
     }
 }
 

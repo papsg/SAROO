@@ -129,11 +129,13 @@ static uint16_t *cd_register(unsigned port)
 #define CR2 (*cd_register(1))
 #define CR3 (*cd_register(2))
 #define CR4 (*cd_register(3))
-static void printk(const char *format, ...) { (void)format; }
+static const char *last_print;
+static void printk(const char *format, ...) { last_print = format; }
 #include "actual.inc"
 
 static void reset(u32 start)
 {
+    last_print = NULL;
     memset(reg8, 0, sizeof reg8); memset(cdreg, 0, sizeof cdreg);
     reg8[PORT_SR] = 0x5a;
     route = CS0_RAM4M;
@@ -178,6 +180,7 @@ static void idle(void)
         if (on) route |= SAROO_EN;
         uint16_t before = route;
         assert((on ? cdblock_on(1) : cdblock_off()) == -3);
+        assert(last_print && strstr(last_print, "admission TIMEOUT"));
         assert(!commands && !route_writes && !cr_reads && route == before);
         assert(timer_reads <= 1002);
     }
@@ -188,6 +191,7 @@ static void completion(void)
         reset(0); finish_after = -1;
         if (on) route |= SAROO_EN;
         assert((on ? cdblock_on(1) : cdblock_off()) == -3);
+        assert(last_print && strstr(last_print, "completion TIMEOUT"));
         assert(commands == 1 && route_writes == (unsigned)on && !cr_reads);
         assert(pending && reg8[PORT_SF] && route == CS0_RAM4M && timer_reads <= 1002);
         recover();
@@ -208,6 +212,7 @@ static void wrong(void)
     for (int on = 0; on < 2; on++) {
         reset(0); wrong_ack = 1;
         assert((on ? cdblock_on(1) : cdblock_off()) == -1);
+        assert(last_print && strstr(last_print, "completion mismatch"));
         assert(commands == 1 && !cr_reads && route_writes == (unsigned)on);
         recover();
     }
@@ -216,6 +221,7 @@ static void drive(void)
 {
     reset(0); ready_after = -1;
     assert(cdblock_on(1) == -3);
+    assert(last_print && strstr(last_print, "CD ready TIMEOUT"));
     assert(commands == 1 && cr_reads >= 4 && !(cr_reads % 4));
     assert(timer_reads <= 10003 && route == CS0_RAM4M);
     recover();
