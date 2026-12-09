@@ -259,12 +259,58 @@ fn new_build_output(repo: &Path, out: &Path) -> Result<PathBuf> {
     Ok(out)
 }
 
+// Reuse the maintained source-to-output checks before staging the checked-in
+// menu assets; the bare Makefile cannot see these authored files in isolation.
+const MENU_ASSET_CHECKS: &[&str] = &[
+    "test_font_coverage.FontCoverageTests.test_original_records_and_independent_additions",
+    "test_font_coverage.FontCoverageTests.test_romanian_comma_below_matches_source_and_renders",
+    "test_font_coverage.FontCoverageTests.test_reproducible_latin_font",
+    "test_font_coverage.FontCoverageTests.test_reproducible_original_converter",
+    "test_arabic.ArabicTests.test_generated_table_and_independent_oracle",
+    "test_arabic.ArabicTests.test_selected_font_rebuild_and_production_glyphs",
+];
+
+fn check_menu_assets(repo: &Path, out: &Path) -> Result<String> {
+    let log_path = out.join("menu-asset-check.log");
+    let log = fs::File::create(&log_path)?;
+    let mut child = Command::new("python3")
+        .args(["-B", "-m", "unittest", "-v"])
+        .args(MENU_ASSET_CHECKS)
+        .env("CARGO_NET_OFFLINE", "true")
+        .current_dir(repo.join("tests"))
+        .stdout(Stdio::from(log.try_clone()?))
+        .stderr(Stdio::from(log))
+        .spawn()?;
+    let started = Instant::now();
+    loop {
+        if let Some(status) = child.try_wait()? {
+            if !status.success() {
+                return fail("Menu asset admission failed; inspect menu-asset-check.log");
+            }
+            let bytes = fs::read(log_path)?;
+            if bytes.len() > 4 * 1024 * 1024 {
+                return fail("Menu asset admission log exceeds 4 MiB");
+            }
+            return Ok(sha(&bytes));
+        }
+        if started.elapsed() > Duration::from_secs(240)
+            || fs::metadata(&log_path)?.len() > 4 * 1024 * 1024
+        {
+            child.kill()?;
+            child.wait()?;
+            return fail("Menu asset admission timed out or exceeded log limit; inspect menu-asset-check.log");
+        }
+        thread::sleep(Duration::from_millis(50));
+    }
+}
+
 fn build(repo: &Path, out: &Path, button_objects: bool) -> Result<()> {
     let repo = repo.canonicalize()?;
     if !repo.join("Firm_Saturn/Makefile").is_file() {
         return fail("Repository has no original Firm_Saturn Makefile");
     }
     let out = new_build_output(&repo, out)?;
+    let asset_check_sha256 = check_menu_assets(&repo, &out)?;
     let staged = out.join("source");
     fs::create_dir(&staged)?;
     let paths = Command::new("git")
@@ -369,6 +415,7 @@ fn build(repo: &Path, out: &Path, button_objects: bool) -> Result<()> {
         "LDFLAGS=-m2 -mb -nostartfiles -nostdlib -T ldscript -Wl,--oformat=elf32-sh,--build-id=none,-Map,ssfirm.map".into(),
         "LIBS=-lyaul -lgcc".into()];
     let mut receipt = json!({"head": head, "source_sha256": sources, "docker_endpoint": endpoint,
+        "menu_asset_checks": MENU_ASSET_CHECKS, "menu_asset_check_sha256": asset_check_sha256,
         "button_compile_companions_sha256": companions,
         "docker_image": IMAGE, "command_arguments": flags, "success": false,
         "qualification": "Target compile/link and body/font/resource bounds only; no device execution"});

@@ -138,7 +138,12 @@ tools/target/debug/firmware-build menu --repo "$PWD" --out tests/build/menu-chec
 
 The repository is explicit; relative output paths resolve against it. Output
 must be a new directory inside that repository's `tests/build`. Existing results
-are refused. The tool copies bounded public menu inputs without changing their
+are refused. Before staging, the tool runs six offline source-to-output checks
+for CJK, Romanian, Latin and Arabic menu assets. It keeps their log in the
+output directory and refuses a build on any failure. This admission uses
+Python, a native C compiler and the offline Rust `menu-assets` build. The bare
+`Firm_Saturn/Makefile` remains a low-level compile path without this admission.
+The tool then copies bounded public menu inputs without changing their
 bytes, records source SHA-256 identities, disables container networking and
 admits only a local Unix-socket Docker endpoint. Builds have a five-minute
 deadline, with bounded removal of the tool's own container on timeout.

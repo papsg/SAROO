@@ -15,9 +15,9 @@ USB feature, FPGA change, or game-specific integration.
 | 763 | `c581f97e` | `4990b4d` | Require operands before 19 memory, jump, timer, authentication, loader, and register commands. |
 | 1785 | `c04b1474` | `b9d2ab3` | Use an unsigned WTT countdown to avoid signed overflow. |
 | 319 | `63e0e2b4` | `02673ba` | Name the initialization and authentication timeout phases; retain their existing deadlines and return codes. |
-| 1493 | `8c0e3688` | parser follow-up | Parse full 32-bit values without signed overflow and reject malformed operands. |
-| 1532 | `a772cec7` | history follow-up | Keep the saved command length unchanged while erasing the longer typed line on recall. |
-| BUSY poll | `63e0e2b4` | BUSY follow-up | Apply the existing initialization deadline while the CD Block reports BUSY. |
+| 1493 | `8c0e3688` | `09eb5c2` | Parse full 32-bit values without signed overflow and reject malformed operands. |
+| 1532 | `a772cec7` | `f337fae` | Keep the saved command length unchanged while erasing the longer typed line on recall. |
+| BUSY poll | `63e0e2b4` | `a4249c7` | Apply the existing initialization deadline while the CD Block reports BUSY. |
 
 Sega [CD Block User's Manual ST-162-062094, sections 4.1–4.3, printed
 pp. 33–40](https://antime.kapsi.fi/sega/files/ST-162-062094.pdf#page=21)
