@@ -1,5 +1,6 @@
 /* Adapted from paps-g dc3468de. Actual SD command C at a modeled MMIO/RTOS boundary. */
 #include <assert.h>
+#include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -38,6 +39,7 @@ static struct { u32 IDR; } gpio;
 #define GPIOA (&gpio)
 #endif
 static int is_sdhc;
+static char diagnostic[256];
 #ifdef HAS_CSD_CAPACITY_PRINT
 static u8 sd_csd[16];
 static int bsize, csize, cblock;
@@ -59,7 +61,11 @@ static struct {
 
 static void printk(const char *format, ...)
 {
-    (void)format;
+    va_list args;
+    va_start(args, format);
+    int length = vsnprintf(diagnostic, sizeof diagnostic, format, args);
+    va_end(args);
+    assert(length >= 0 && (unsigned)length < sizeof diagnostic);
 }
 
 static u32 osKernelGetTickCount(void)
@@ -214,6 +220,7 @@ static void check_command(const char *mode, unsigned shape, int64_t value)
         completion_status |= SDMMC_STA_CCRCFAIL;
     }
     memcpy(cmd_resp, unchanged, sizeof(cmd_resp));
+    diagnostic[0] = 0;
     SDIO->DCTRL = 0x92;
     SDIO->IDMACTRL = 1;
     SDIO->RESP1 = card_error || app_error || !strcmp(mode, "card-ok") ? (u32)value :
@@ -241,6 +248,14 @@ static void check_command(const char *mode, unsigned shape, int64_t value)
         fprintf(stderr, "Accepted failed command wait: shape=%u status=%d result=%u\n",
                 shape, cmd_sem ? (int)value : osErrorParameter, result);
         abort();
+    }
+    if (failed_wait) {
+        char expected[128];
+        int status = cmd_sem ? (int)value : osErrorParameter;
+        snprintf(expected, sizeof expected, "wait=%d CMD=%08x STA=%08x", status,
+                 (0x1000 | (wanted_command & 0x03ff)) & ~SDMMC_CMD_CPSMEN,
+                 completion_status);
+        assert(strstr(diagnostic, expected));
     }
     if (failed_wait || hardware_error || card_error || app_error) {
         assert(result == (failed_wait || app_error ? UINT32_MAX :

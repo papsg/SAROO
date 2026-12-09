@@ -216,7 +216,7 @@ static int sd_cmd(u32 cmd, u32 arg)
 
 	retv = osSemaphoreAcquire(cmd_sem, 100);
 	if(retv!=osOK){
-		printk("sd_cmd: irq timeout! CMD=%08x STA=%08x\n", SDIO->CMD, SDIO->STA);
+		printk("sd_cmd: wait=%d CMD=%08x STA=%08x\n", retv, SDIO->CMD, SDIO->STA);
 		stat = 0xffffffff;
 		goto _exit;
 	}
