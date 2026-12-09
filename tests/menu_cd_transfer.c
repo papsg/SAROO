@@ -247,6 +247,8 @@ int main(int argc, char **argv)
     return 0;
 }
 #else
+static const char *last_print;
+static void __attribute__((unused)) printk(const char *format, ...) { last_print = format; }
 static _Alignas(8) u8 stream[0x80000], hook_ram[0x54f00], hook_game[0x54f00];
 static u32 hook_install[2];
 static unsigned fifo_pos, fifo_limit, read_words, long_reads;
@@ -273,6 +275,7 @@ static void reset(void)
     mcu_last_words = 0;
 #endif
     clock_value=query_ticks=timer_reads=0;
+    last_print = NULL;
     CR1=0;
     fifo_limit=sizeof stream;
     for(unsigned i=0;i<sizeof stream;++i) stream[i]=(i*73+19)%251;
@@ -606,6 +609,7 @@ static void test_stalled_read(void)
                 if (prefix) sector(0, 2048, -1, 0, 1024);
                 for (unsigned query = 0; query < 11; query++) expect_empty(state | 0x40, 0);
                 assert(cdc_read_sector(play_fad, 4096, buffer) == -3);
+                assert(last_print && !strcmp(last_print, "CD sector TIMEOUT\n"));
                 assert(next == used && read_words == prefix * 1024);
                 assert(!memcmp(buffer, stream, prefix * 2048));
                 for (unsigned i = prefix * 2048; i < sizeof buffer; i++) assert(buffer[i] == 0xcc);

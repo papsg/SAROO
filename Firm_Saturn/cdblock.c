@@ -927,7 +927,10 @@ int cdc_read_sector(int fad, int size, u8 *buf)
                 int status = (CR1 >> 8) & 0x0f;
                 if (status >= STATUS_OPEN && status <= STATUS_FATAL && status != STATUS_RETRY)
                     return -1;
-                if (timer_reached(get_timer(), deadline)) return -3;
+                if (timer_reached(get_timer(), deadline)) {
+                    printk("CD sector TIMEOUT\n");
+                    return -3;
+                }
                 result = cdc_get_numsector(0, &words);
                 if (result) return result;
             } while (!words);
